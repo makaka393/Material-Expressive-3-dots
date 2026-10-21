@@ -155,6 +155,23 @@ class InstalledTest(unittest.TestCase):
         self.assertEqual(config.mic({**config.DEFAULTS, "far_mic": False, "mic": "x"}), "x")
         self.assertEqual(config.mic({**config.DEFAULTS, "far_mic": False, "mic": "x"}, aod=True), "x")
 
+    def test_feminine_replies(self):
+        # голос женский — и ответы инструментов в женском роде: «Не нашла», «Запомнила», «Отменила»
+        from glass_assistant import config
+        she, he = {**config.DEFAULTS, "voice": "xenia"}, {**config.DEFAULTS, "voice": "aidar"}
+        self.assertEqual(config.fem("Не нашёл приложение «x». Запомнил.", she), "Не нашла приложение «x». Запомнила.")
+        self.assertEqual(config.fem("Не получилось: не успел", she), "Не получилось: не успела")
+        self.assertEqual(config.fem("Запомнила, понял?", she), "Запомнила, поняла?")
+        self.assertEqual(config.fem("Не нашёл приложение", he), "Не нашёл приложение")
+        self.assertIsNone(config.fem(None, she))
+
+    def test_learned_app_name(self):
+        # «телек» не нашла, поправили на telegram и подтвердили — теперь «телек» и есть telegram
+        from glass_assistant import lessons
+        from glass_assistant.tools import apps
+        lessons.store.add_app("телек", "telegram")
+        self.assertEqual(apps._norm("телек"), "telegram")
+
     def test_near_mic_by_default(self):
         # за столом — ближний источник без автоусиления и высокий порог: дальние голоса не слышит;
         # в AOD (от компьютера отошли) — дальний, как раньше

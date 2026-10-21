@@ -239,6 +239,18 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         await self.d.level(0.2)
         self.assertEqual(self.ev("level"), [{"v": 0.457, "b": [0.1, 0.2, 0.3, 0.4]}, {"v": 0.2}])
 
+    async def test_remember_question_answered(self):
+        # «Запомнить: „открой телек“ — это …?» — «да»: урок, без модели
+        import time as _t
+        from tests import fresh_feedback
+        fb = fresh_feedback()
+        fb._pending = (("открой телек", [{"name": "volume", "args": {"change": 10}}], None), _t.monotonic() + 20)
+        await self.d.ask("да")
+        self.assertEqual(self.d.local_brain.asked, [])
+        self.assertEqual(self.ev("done")[-1]["text"], "Запомнила")
+        from glass_assistant import lessons
+        self.assertIsNotNone(lessons.store.exact("открой телек"))
+
     async def test_partial_text_while_listening(self):
         import numpy as np
         self.d.state = "listening"

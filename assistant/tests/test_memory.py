@@ -73,12 +73,12 @@ class MemoryToolsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_remember_and_forget(self):
         r = await tools.run("remember", {"fact": "Пользователя зовут Рома"})
-        self.assertEqual((r.ok, r.show), (True, "Запомнил: Пользователя зовут Рома"))
+        self.assertEqual((r.ok, r.show), (True, "Запомнила: Пользователя зовут Рома"))
         self.assertEqual(memory.store.facts(), ["Пользователя зовут Рома"])
         r = await tools.run("forget", {"what": "имя"})
         self.assertFalse(r.ok)                            # «имя» не совпало ни с одним словом
         r = await tools.run("forget", {"what": "как меня зовут, Рома"})
-        self.assertEqual((r.ok, r.show), (True, "Забыл: Пользователя зовут Рома"))
+        self.assertEqual((r.ok, r.show), (True, "Забыла: Пользователя зовут Рома"))
 
 
 if __name__ == "__main__":

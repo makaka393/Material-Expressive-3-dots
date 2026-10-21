@@ -40,7 +40,7 @@ import time
 import httpx2
 import numpy as np
 
-from . import chime, config, games
+from . import chime, config, feedback, games
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import route, sound, wake
@@ -183,16 +183,19 @@ class Daemon:
     async def ask(self, text, voice=False, speak=None, to=None, depth=0):
         cfg = config.load()
         speak = (cfg["speak_voice"] if voice else cfg["speak_typed"]) if speak is None else speak
-        if power.pending():                                      # «Выключить компьютер?» — «да»
+        # «Выключить компьютер?» / «Запомнить: …?» — «да»
+        if power.pending():
             answer = await power.confirm(text)
-            if answer is not None:
-                await self.emit("route", brain="local", text=text)
-                await self.set_state("thinking")
-                await self.emit("done", text=answer.show, backend="local", actions=[])
-                if speak:
-                    await self.voice.say(answer.say, cfg)
-                    await self.voice.idle.wait()
-                return
+        else:
+            answer = feedback.store.confirm(text) if feedback.store.pending() else None
+        if answer is not None:
+            await self.emit("route", brain="local", text=text)
+            await self.set_state("thinking")
+            await self.emit("done", text=config.fem(answer.show, cfg), backend="local", actions=[])
+            if speak:
+                await self.voice.say(config.fem(answer.say, cfg), cfg)
+                await self.voice.idle.wait()
+            return
         last = self.last_local[0] if self.last_local and time.monotonic() - self.last_local[1] < 120 else None
         r = route(text, cfg, to=to, last=last)
         if r.brain == "claude" and not r.text:
@@ -267,8 +270,8 @@ class Daemon:
                         actions=[{k: a[k] for k in ("name", "args", "ok", "show")} for a in actions])
         if speak:
             await self.voice.idle.wait()
-            # вопрос о питании ждёт ответа — слушаем его, даже если «разговор» выключен
-            if voice and (cfg.get("follow_up") and depth < FOLLOW_MAX or power.pending()):
+            # вопрос о питании или «Запомнить?» ждёт ответа — слушаем его, даже если «разговор» выключен
+            if voice and (cfg.get("follow_up") and depth < FOLLOW_MAX or power.pending() or feedback.store.pending()):
                 # диалог: слушаем ответ без слова-активатора; начали с Claude — с ним и продолжаем
                 await self.listen(cfg, to="claude" if backend == "claude" else None, depth=depth + 1)
 

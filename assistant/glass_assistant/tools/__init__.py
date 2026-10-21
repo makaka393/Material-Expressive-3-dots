@@ -49,6 +49,14 @@ def _coerce(value, schema):
 
 
 async def run(name: str, args) -> Result:
+    res = await _run(name, args)
+    from .. import config                    # голос женский — «Не нашла», «Запомнила»
+    cfg = config.load()
+    res.show, res.say = config.fem(res.show, cfg), config.fem(res.say, cfg)
+    return res
+
+
+async def _run(name: str, args) -> Result:
     tool = TOOLS.get(name)
     if tool is None:
         return Result(False, f"Не получилось: нет инструмента {name}")

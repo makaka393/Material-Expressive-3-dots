@@ -42,7 +42,7 @@ class MusicTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, KEYS), patch.object(media, "search", AsyncMock(return_value=None)):
             r = await tools.run("play_music", {"query": "ыыыы"})
         self.assertFalse(r.ok)
-        self.assertEqual(r.say, "Не нашёл «ыыыы» в Spotify.")
+        self.assertEqual(r.say, "Не нашла «ыыыы» в Spotify.")
 
     async def test_without_keys_uses_wikidata(self):
         # «включи металлику» без ключей Spotify: Spotify ID исполнителя — из Wikidata

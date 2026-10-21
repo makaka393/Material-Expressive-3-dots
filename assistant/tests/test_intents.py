@@ -61,3 +61,15 @@ class IntentsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowRulesTest(unittest.TestCase):
+    def test_pin_float_move(self):
+        from glass_assistant.intents import match
+        self.assertEqual(match("закрепи окно"), ("window", {"action": "pin"}))
+        self.assertEqual(match("сделай окно плавающим"), ("window", {"action": "float"}))
+        self.assertEqual(match("перекинь спотифай на второй стол"),
+                         ("window", {"action": "move", "workspace": 2, "app": "спотифай"}))
+        self.assertEqual(match("перекинь окно на пятый"), ("window", {"action": "move", "workspace": 5}))
+        self.assertIsNone(match("перекинь деньги на карту"))
+

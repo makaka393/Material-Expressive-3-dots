@@ -134,6 +134,18 @@ def female(cfg) -> bool:
     return voice(cfg).female
 
 
+# женский голос — и ответы в женском роде: тексты инструментов написаны в мужском («Не нашёл», «Запомнил»)
+FEM = {"Запомнил": "Запомнила", "Отменил": "Отменила", "Забыл": "Забыла", "Нашёл": "Нашла", "нашёл": "нашла",
+       "Нашел": "Нашла", "нашел": "нашла", "успел": "успела", "Открыл": "Открыла", "понял": "поняла", "Понял": "Поняла"}
+FEM_RX = re.compile(r"\b(" + "|".join(FEM) + r")\b")
+
+
+def fem(text, cfg=None):
+    if not text or not female(cfg if cfg is not None else load()):
+        return text
+    return FEM_RX.sub(lambda m: FEM[m.group(1)], text)
+
+
 def load() -> dict:
     cfg = dict(DEFAULTS)
     try:

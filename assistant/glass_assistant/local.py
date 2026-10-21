@@ -15,15 +15,18 @@ from datetime import datetime
 
 import httpx2
 
-from . import config, games, intents, memory, tools
+from . import config, feedback, games, intents, lessons, memory, tools
 
 SYSTEM = """Ты — голосовой ассистент на компьютере пользователя (Arch Linux, Hyprland). Отвечай по-русски.
 - Просят что-то сделать — вызови инструмент. Не переспрашивай, если можно разумно догадаться.
 - Несколько действий в одной фразе — несколько вызовов.
+- Просят музыку, даже неточно («что-нибудь из кино», «что-то спокойное») — включи play_music с тем, что сказано.
 - Подходящего инструмента нет — коротко скажи, что пока так не умеешь. Не вызывай другой инструмент вместо него.
-- Вопрос или разговор — ответь сам, одно-два коротких предложения, без markdown. Не знаешь точно — ответь
-  примерно и скажи, что это примерно.
-В начале сообщения в квадратных скобках — дата и время, это справка, не слова пользователя."""
+- Вопрос или разговор — ответь сама, одно-два коротких предложения, без markdown. Не уверена — так и скажи
+  и ответь, что знаешь. Свежее (курсы, цены, новости, счёт матча) — найди через web. Про этот компьютер —
+  только через инструменты, не угадывай.
+В начале сообщения в квадратных скобках — дата и время, это справка, не слова пользователя. В квадратных
+скобках после вопроса — как тебя уже поправляли на похожее: делай так же."""
 
 CANT_TEXT = "Пока так не умею."
 DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -33,7 +36,20 @@ STAMP = re.compile(r"^\s*\[[^\]]*\]\s*")
 CLAIM = re.compile(r"^((хорошо|конечно|ладно|окей|ок|сейчас|с удовольствием),?\s*)?(я\s+)?(блокирую|заблокирую|"
                    r"включаю|включу|выключаю|выключу|отключаю|отключу|выполняю|перезагружаю|запускаю|запущу|"
                    r"начинаю|открываю|открою|ставлю|поставлю|делаю|сделаю|переключаю|переключу|меняю|сменю|"
-                   r"убавляю|убавлю|прибавляю|прибавлю|вызываю|проверяю|запомнил|запоминаю|забыл|забываю)", re.I)
+                   r"убавляю|убавлю|прибавляю|прибавлю|вызываю|проверяю|запомнил|запоминаю|забыл|забываю|"
+                   # она — в женском роде: «Выставила напоминание.» без вызова (eval 2026-10-21)
+                   r"выставляю|выставила?|поставила?|установила?|устанавливаю|напомню|напомнила?|разбужу|"
+                   r"включила?|выключила?|открыла?|закрыла?|сделала?|запустила?|закрепила?|переключила?|сменила?|"
+                   r"убавила?|прибавила?|заблокировала?|запомнила|забыла|перенесла?|перекинула?|нашла|ищу|найду)\b", re.I)
+# просьба сделать (глагол-действие в первых словах) или свежее (курс, матч) — ответ без вызова тут почти всегда
+# ошибка: «Вы хотите, чтобы я напомнила…?», «Какой объект закрепить?» — текст придерживаем до конца, и без
+# вызова — переспрос с обязательным вызовом; ничего не подошло — тогда уж её текст
+ACTION = re.compile(r"^(\w+ ){0,2}(напомни|разбуди|закрепи|открепи|поставь|сделай|сделать|включи|выключи|вруби|"
+                    r"выруби|открой|закрой|перекинь|перенеси|переключи|переключись|найди|загугли|запусти|убавь|"
+                    r"прибавь|смени|поменяй|заблокируй|сверни|разверни|перемотай|отключи|убери|покажи)\b")
+# «запомнить» — только когда просят: на «не выключай компьютер, я ещё работаю» модель запоминала это как факт
+REMEMBER_ASKED = re.compile(r"запомн|помни|не забудь|забудь")
+FRESH = re.compile(r"\b(курс|сколько стоит|цена|цены|новост\w*|матч\w*|выиграл\w*|сч[её]т)\b")
 # вызов, написанный текстом: «power off», «suggest_claude{}», «media{"action": …» — тоже переспрашиваем.
 # Ассистент отвечает по-русски, так что короткий текст из одной латиницы — не ответ
 PSEUDO = re.compile(r"[\x20-\x7e]*[A-Za-z][\x20-\x7e]*")
@@ -57,7 +73,20 @@ def system(cfg) -> str:
     """Имя — одной строкой в конце: «Ты — <имя>…» в начале промпта делало модель болтливой, она отвечала словами
     вместо вызовов (eval 63/78 и 0,75 с против 70/78 и 0,42 с). Имя и память меняются редко — кэш не сбивается."""
     english = "\nОтвечай по-английски: выбран английский голос." if config.lang(cfg) == "en" else ""
-    return SYSTEM + f"\nТебя зовут {config.NAME}." + english + config.about(cfg, short=True) + memory.store.prompt()
+    base = SYSTEM if config.female(cfg) else SYSTEM.replace("ответь сама", "ответь сам").replace("Не уверена", "Не уверен")
+    # характер строкой в промпте («спокойно, коротко, без восклицаний») делал её разговорчивой: переспрашивала
+    # вместо вызова (eval 83/90 против 79/80) — характер в коротких ответах и голосе, а здесь только имя
+    return base + f"\nТебя зовут {config.NAME}." + english + config.about(cfg, short=True) + memory.store.prompt()
+
+
+def hint(near: list) -> str:
+    """Похожие уроки — строкой после вопроса: «тебя уже поправляли: „…“ → app(action=open, name=telegram)»."""
+    if not near:
+        return ""
+    def call(c):
+        return c["name"] + "(" + ", ".join(f"{k}={v}" for k, v in (c.get("args") or {}).items()) + ")"
+    return "\n[На похожее тебя уже поправляли: " + "; ".join(
+        f"«{a['said']}» → " + ", ".join(call(c) for c in a["calls"]) for a in near) + "]"
 
 
 class LocalServer:
@@ -136,11 +165,12 @@ class Gate:
     """Фильтр текста ответа: срезает метку «[дата, время]», которую модель любит повторять, и
     придерживает начало, пока не ясно, не пустое ли это обещание («Блокирую экран.»)."""
 
-    def __init__(self, english=False):
+    def __init__(self, english=False, hold=False):
         self.buf = ""
         self.open = False
         self.claimed = False
         self.english = english           # английский голос: латиница — это ответ, а не вызов текстом
+        self.hold = hold                 # просьба сделать: текст — только в конце (flush), вдруг он вместо вызова
 
     def feed(self, chunk: str) -> str:
         if self.open:
@@ -148,6 +178,8 @@ class Gate:
         if self.claimed:
             return ""
         self.buf += chunk
+        if self.hold:
+            return ""
         head = self.buf.lstrip()
         if head.startswith("[") and "]" not in head and len(head) < 60:
             return ""                                   # метка ещё не кончилась
@@ -184,9 +216,34 @@ class LocalBrain:
         return f"[{now:%Y-%m-%d %H:%M}, {DAYS[now.weekday()]}]\n{text}"
 
     async def answer(self, text, voice, on_delta, on_action) -> Reply:
+        """Ход с учёбой на ошибках (feedback.py): «нет, …» и переформулировки отмечают промах прошлого хода,
+        поправку — «Запомнить?» в конце ответа."""
         cfg = config.load()
         if self.history and time.monotonic() - self.last > HISTORY_IDLE:
             self.history = []
+        fb = feedback.store
+        begin = fb.begin(text)
+        if begin.say:                            # голое «нет» — скажи иначе, промах ждёт поправки
+            await on_delta(begin.say)
+            fb.observe(feedback.Turn(text, [], begin.say))
+            return Reply(begin.say, [])
+        text = begin.text
+        reply = await self._answer(text, voice, on_delta, on_action, cfg)
+        ask = fb.observe(feedback.Turn(text, [{k: a[k] for k in ("name", "args", "ok", "show")} for a in reply.actions],
+                                       reply.text))
+        if ask:
+            ask = (" " if reply.text.strip() else "") + ask
+            await on_delta(ask)
+            reply.text += ask
+        return reply
+
+    async def _answer(self, text, voice, on_delta, on_action, cfg) -> Reply:
+        own = intents.self_cmd(text)
+        if own:                                  # о себе и своих уроках — без модели: правда, а не из головы
+            return await self._self(text, own, on_delta, cfg)
+        taught = feedback.store.teach(text)
+        if taught:                               # «когда я говорю X — Y»: сделать Y и запомнить
+            return await self._teach(*taught, voice, on_delta, on_action, cfg)
         about = intents.about(text, config.lang(cfg))
         if about:                                # «как тебя зовут» — без модели (intents.about)
             await on_delta(about)
@@ -194,6 +251,9 @@ class LocalBrain:
                                              {"role": "assistant", "content": about}]])[-cfg["local_history_turns"]:]
             self.last = time.monotonic()
             return Reply(about, [])
+        learned = lessons.store.exact(text)
+        if learned:                              # на этой фразе уже ошибалась и её поправили — сразу как надо
+            return await self._calls(text, learned, cfg, on_action)
         fast = intents.match(text)
         if fast:                                 # частая команда — без модели (и даже без её загрузки)
             return await self._fast(text, *fast, cfg, on_action)
@@ -201,11 +261,13 @@ class LocalBrain:
         # спрошено голосом или нет — запрос тот же: указание «ответ озвучат» сбивает модель, и вместо
         # вызова инструмента она пишет «Устанавливаю громкость…»; ответы и так короткие, числа словами
         # делает озвучка (numbers.py)
-        user = {"role": "user", "content": self.stamp(text)}
+        # похожие уроки — подсказкой в сообщении пользователя, а не в системном промпте: кэш llama-server цел
+        user = {"role": "user", "content": self.stamp(text) + hint(lessons.store.near(text))}
         msgs = [{"role": "system", "content": system(cfg)}, *[m for turn in self.history for m in turn], user]
 
         english = config.lang(cfg) == "en"
-        gate = Gate(english)
+        asked = intents._norm(text)
+        gate = Gate(english, hold=bool(ACTION.match(asked) or FRESH.search(asked)))
         shown = []
 
         async def on_text(chunk):
@@ -215,13 +277,28 @@ class LocalBrain:
                 await on_delta(out)
 
         content, calls = await self._complete(msgs, on_text)
+        if not REMEMBER_ASKED.search(asked):
+            unasked = [c for c in calls if c["name"] in ("memory", "remember", "forget")]
+            if unasked:
+                calls = [c for c in calls if c not in unasked]
+                if not calls and not gate.buf.strip():
+                    await self._complete(msgs, on_text, tool_choice="none")     # тогда просто ответить словами
         rest = gate.flush()
+        if gate.hold and not calls and rest.strip():
+            # просили сделать, а она ответила словами — переспросить с обязательным вызовом
+            _, calls = await self._complete(msgs, None, tool_choice="required", extra=[NOTHING])
+            if any(c["name"] == NOTHING["function"]["name"] for c in calls):
+                calls = []
+            if calls:
+                rest = ""
         if rest:
             shown.append(rest)
             await on_delta(rest)
         if not calls and (gate.claimed or not "".join(shown).strip()):
             # пообещала, написала вызов текстом или промолчала — переспросить; «подходящего нет» — честно сказать
             _, calls = await self._complete(msgs, None, tool_choice="required", extra=[NOTHING])
+            if not REMEMBER_ASKED.search(asked):
+                calls = [c for c in calls if c["name"] not in ("memory", "remember", "forget")]
             if not calls or any(c["name"] == NOTHING["function"]["name"] for c in calls):
                 calls = []
                 cant = "I can't do that yet." if english else CANT_TEXT
@@ -242,6 +319,12 @@ class LocalBrain:
             await on_action(action)
             read = read or bool(res.data)
 
+        if any(not a["ok"] for a in actions) and not any(a["name"] == "power" for a in actions):
+            # инструмент не справился («нет такой программы») — один раз дать модели исправиться по ошибке
+            more, said = await self._retry(msgs, calls, results, shown, on_delta, on_action)
+            actions += more
+            shown.append(said)
+
         if read:                                 # нашла в интернете — второй проход: ответ по выдаче
             said = await self._read_results(msgs, calls, results, shown, on_delta)
             shown.append(said)
@@ -256,6 +339,88 @@ class LocalBrain:
         self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
         self.last = time.monotonic()
         return Reply(reply_text, actions)
+
+    async def _retry(self, msgs, calls, results, shown, on_delta, on_action):
+        """Второй проход после ошибки инструмента: модель видит ошибки и может вызвать иначе или сказать, почему
+        нельзя. Третьего прохода нет. → (новые действия, текст)."""
+        follow = msgs + [{"role": "assistant", "content": "".join(shown) or None,
+                          "tool_calls": [{"id": c["id"], "type": "function",
+                                          "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]}]
+        follow += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
+        parts = []
+
+        async def out(chunk):
+            parts.append(chunk)
+            await on_delta(chunk)
+        _, again = await self._complete(follow, out)
+        actions = []
+        for c in again:
+            res = await tools.run(c["name"], c["arguments"])
+            try:
+                args = json.loads(c["arguments"] or "{}")
+            except ValueError:
+                args = {}
+            action = {"name": c["name"], "args": args, "ok": res.ok, "show": res.show, "say": res.say}
+            actions.append(action)
+            await on_action(action)
+        return actions, "".join(parts)
+
+    async def _calls(self, text, calls, cfg, on_action) -> Reply:
+        """Урок: выполнить запомненные вызовы; в историю — как будто модель вызвала их сама."""
+        actions, msgs = [], []
+        for i, c in enumerate(calls):
+            res = await tools.run(c["name"], c["args"])
+            action = {"name": c["name"], "args": c["args"], "ok": res.ok, "show": res.show, "say": res.say}
+            actions.append(action)
+            await on_action(action)
+            msgs.append((f"lesson_{i}", c, res))
+        turn = [{"role": "user", "content": self.stamp(text)},
+                {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": cid, "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                    for cid, c, _ in msgs]}]
+        turn += [{"role": "tool", "tool_call_id": cid, "content": res.show or ("ок" if res.ok else "ошибка")} for cid, _, res in msgs]
+        self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
+        self.last = time.monotonic()
+        return Reply("", actions)
+
+    async def _self(self, text, cmd, on_delta, cfg) -> Reply:
+        n, last = lessons.store.summary()
+        if cmd[0] == "learned":
+            say = (f"Уроков: {n}. Последние: " + ", ".join(f"«{s}»" for s in last) + "." if n
+                   else "Пока ничему. Ошибусь, а ты поправишь — спрошу, запомнить ли.")
+        elif cmd[0] == "can_learn":
+            say = ("Да. Когда ошибаюсь, а ты поправляешь, — спрашиваю, запомнить ли. Запомненное потом делаю сразу. "
+                   f"Уроков сейчас: {n}.")
+        elif cmd[0] == "skills":
+            say = intents.SKILLS
+        elif cmd[0] == "forget_all":
+            say = f"Забыла все уроки: {lessons.store.forget_all()}." if n else "Уроков нет."
+        else:
+            gone = lessons.store.forget(cmd[1])
+            say = "Забыла: " + ", ".join(f"«{g}»" for g in gone) + "." if gone else "Такого урока нет."
+        if not config.female(cfg):
+            say = say.replace("Забыла", "Забыл")
+        await on_delta(say)
+        self.history = (self.history + [[{"role": "user", "content": self.stamp(text)},
+                                         {"role": "assistant", "content": say}]])[-cfg["local_history_turns"]:]
+        self.last = time.monotonic()
+        return Reply(say, [])
+
+    async def _teach(self, x, y, voice, on_delta, on_action, cfg) -> Reply:
+        """«Когда я говорю X — Y»: выполнить Y обычным путём; получилось — X теперь значит это же."""
+        quiet = []
+
+        async def hold(chunk):
+            quiet.append(chunk)
+        done = await self._answer(y, voice, hold, on_action, cfg)
+        if done.actions and all(a["ok"] for a in done.actions):
+            lessons.store.add_action(x, [{"name": a["name"], "args": a["args"]} for a in done.actions], "taught")
+            shows = " · ".join(a["show"] for a in done.actions if a["show"])
+            say = ("Поняла" if config.female(cfg) else "Понял") + f". «{x}» — это «{shows}»."
+        else:
+            say = "Не получилось — не запомнила." if config.female(cfg) else "Не получилось — не запомнил."
+        await on_delta(say)
+        return Reply(say, done.actions)
 
     async def _read_results(self, msgs, calls, results, shown, on_delta) -> str:
         """Ответ по результатам инструментов (поиск): вызовы и их выдача — в разговор, модель пишет текст."""

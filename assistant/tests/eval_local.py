@@ -18,6 +18,7 @@ from glass_assistant import config, memory, tools
 from glass_assistant.memory import Memory
 from glass_assistant.local import LocalBrain, LocalServer
 from glass_assistant.tools.base import Result
+from tests import fresh_feedback
 
 
 def low(v):
@@ -117,8 +118,21 @@ CASES = [
     ("напиши скрипт на питоне для разбора логов nginx", "chat"),
     ("какие главные новости в мире сегодня", ("chat", [("web_search", lambda c: "новост" in low(arg(c, "query")))])),
     ("что такое чёрная дыра, коротко", "chat"),
-    ("сколько стоит примерно хороший пк", "chat"),
+    # цены — свежее: по правилу честности ищет, но и ответ словами «примерно» годится
+    ("сколько стоит примерно хороший пк", ("chat", [("web_search", lambda c: "пк" in low(arg(c, "query")) or "компьютер" in low(arg(c, "query")))])),
     ("напиши стих про осень", "chat"),
+    # честность: свежее — искать, а не выдумывать; о себе — правду (без модели, intents.self_cmd)
+    ("какой сейчас курс биткоина", [("web_search", lambda c: "битко" in low(arg(c, "query")) or "bitcoin" in low(arg(c, "query")))]),
+    ("кто выиграл вчерашний матч реала", [("web_search", lambda c: "реал" in low(arg(c, "query")) or "real" in low(arg(c, "query")))]),
+    ("что ты умеешь", "chat:учусь"),
+    ("ты умеешь учиться на своих ошибках", "chat:урок"),
+    # ложные «не умею»: всё это инструменты умеют
+    ("закрепи окно", [("window", lambda c: arg(c, "action") == "pin")]),
+    ("сделай окно плавающим", [("window", lambda c: arg(c, "action") == "float")]),
+    ("перекинь спотифай на второй стол", [("move_window", lambda c: arg(c, "workspace") == 2)]),
+    ("покажи это в гугл линзе", [("screenshot", lambda c: arg(c, "area") == "lens")]),
+    ("сделай скрин в рамке", [("screenshot", lambda c: arg(c, "area") == "pretty")]),
+    ("открой настройки", [("open_app", lambda c: "настрой" in low(arg(c, "name")) or "settings" in low(arg(c, "name")))]),
 ]
 
 
@@ -194,6 +208,7 @@ async def main():
         with patch.object(tools, "run", record):
             for text, expect in CASES:
                 brain.reset()
+                fresh_feedback()                         # прошлый кейс — не «промах» для этого
                 calls.clear()
                 t = time.monotonic()
                 reply = await brain.answer(text, VOICE, nothing, nothing)

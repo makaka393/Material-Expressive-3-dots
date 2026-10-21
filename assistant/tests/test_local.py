@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from glass_assistant import config, tools
+from glass_assistant import config, lessons, tools
+from tests import fresh_feedback
 from glass_assistant.intents import match as real_match          # до подмен в setUp
 from glass_assistant.local import Gate, LocalBrain, LocalServer, Reply
 from glass_assistant.tools.base import Result, Tool
@@ -89,6 +90,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(p.stop)
         self.brain = LocalBrain(FakeServer(self.llama.url))
         self.deltas, self.actions = [], []
+        self.fb = fresh_feedback()
 
     async def ask(self, q, voice=False):
         async def on_delta(s):
@@ -134,10 +136,21 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.text, "")
 
     async def test_two_actions_one_fails(self):
-        self.llama.replies = [[call(0, "broken", "{}", id="a"), call(1, "volume", '{"change": 10}', id="b")]]
+        self.llama.replies = [[call(0, "broken", "{}", id="a"), call(1, "volume", '{"change": 10}', id="b")],
+                              [text("Громче сделала, а это не вышло.")]]
         reply = await self.ask("сломайся и громче")
         self.assertEqual([a["name"] for a in reply.actions], ["broken", "volume"])
         self.assertEqual([a["ok"] for a in reply.actions], [False, True])
+
+    async def test_failed_tool_gets_one_retry(self):
+        # инструмент не справился — модель видит ошибку и вызывает иначе; третьего прохода нет
+        self.llama.replies = [[call(0, "broken", "{}", id="a")], [call(0, "volume", '{"change": 10}', id="b")]]
+        reply = await self.ask("сделай что-нибудь")
+        self.assertEqual([(a["name"], a["ok"]) for a in reply.actions], [("broken", False), ("volume", True)])
+        second = self.llama.bodies[1]["messages"]
+        self.assertEqual(second[-1]["role"], "tool")
+        self.assertNotIn("tool_choice", self.llama.bodies[1])
+        self.assertEqual(len(self.llama.bodies), 2)
 
     async def test_pseudo_call_text_retries_with_escape(self):
         # модель написала вызов текстом («power off», «suggest_claude{}») — переспрашиваем с обязательным
@@ -224,7 +237,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         # имя одно — «Аянами»; старое «name» в assistant.json («Ирис») не действует
         self.llama.replies = [[text("а")]]
         with patch("glass_assistant.config.load", return_value={**config.DEFAULTS, "name": "Ирис", "voice": "baya"}):
-            await self.ask("что ты умеешь")
+            await self.ask("расскажи анекдот")
         first = self.llama.bodies[0]["messages"][0]["content"]
         # только имя и только в конце: «Ты — <имя>… о себе в женском роде» в начале делало модель болтливой —
         # она отвечала словами вместо вызовов (eval 63/78 и 0,75 с против 70/78 и 0,42 с)
@@ -234,6 +247,78 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Ирис", first)
         self.assertNotIn("роде", first)
         self.assertTrue(first.startswith("Ты — голосовой ассистент"))
+
+    async def test_action_request_answered_with_words_retries(self):
+        # «напомни …» — а она «Вы хотите, чтобы я напомнила…?» (eval): текст придержан, переспрос с вызовом
+        self.llama.replies = [[text("Вы хотите, чтобы я напомнила вам позвонить маме?")],
+                              [call(0, "volume", '{"change": 10}')]]
+        reply = await self.ask("напомни в 18:00 позвонить маме")
+        self.assertEqual(self.llama.bodies[1].get("tool_choice"), "required")
+        self.assertEqual([a["name"] for a in reply.actions], ["volume"])
+        self.assertNotIn("Вы хотите", "".join(self.deltas))
+
+    async def test_action_request_nothing_fits_keeps_text(self):
+        self.llama.replies = [[text("Сделать вывод можно так: всё сложно.")], [call(0, "nothing_fits", "{}")]]
+        reply = await self.ask("сделай вывод из этого")
+        self.assertEqual(reply.actions, [])
+        self.assertIn("Сделать вывод можно так", reply.text)
+
+    async def test_feminine_claim_retries(self):
+        self.llama.replies = [[text("Выставила напоминание на 18:00.")], [call(0, "volume", '{"change": 10}')]]
+        reply = await self.ask("через полчаса скажи про чайник")
+        self.assertEqual([a["name"] for a in reply.actions], ["volume"])
+
+    async def test_memory_only_when_asked(self):
+        self.llama.replies = [[call(0, "memory", '{"action": "remember", "text": "не выключать"}')],
+                              [text("Хорошо, не выключаю.")]]
+        reply = await self.ask("не выключай компьютер, я ещё работаю")
+        self.assertEqual(reply.actions, [])
+        self.assertEqual(self.llama.bodies[1].get("tool_choice"), "none")
+        self.assertIn("не выключаю", reply.text)
+
+    async def test_lesson_runs_without_model(self):
+        # на этой фразе уже ошибалась и её поправили — сразу как надо, модель не нужна
+        lessons.store.add_action("открой телек", [{"name": "volume", "args": {"change": 10}}], "confirmed")
+        reply = await self.ask("Открой телек!")
+        self.assertEqual([(a["name"], a["ok"]) for a in reply.actions], [("volume", True)])
+        self.assertEqual(self.llama.bodies, [])
+
+    async def test_near_lesson_hint_in_user_message(self):
+        # похожий урок — подсказкой после вопроса; системный промпт тот же (кэш llama-server)
+        lessons.store.add_action("открой телек", [{"name": "volume", "args": {"change": 10}}], "confirmed")
+        self.llama.replies = [[call(0, "volume", '{"change": 10}')]]
+        await self.ask("открой телек на втором столе")
+        msgs = self.llama.bodies[0]["messages"]
+        self.assertIn("«открой телек» → volume(change=10)", msgs[-1]["content"])
+        self.assertNotIn("телек", msgs[0]["content"])
+
+    async def test_self_questions_without_model(self):
+        r = await self.ask("ты умеешь учиться на своих ошибках?")
+        self.assertIn("Уроков сейчас: 0", r.text)
+        r = await self.ask("что ты умеешь")
+        self.assertIn("учусь на своих ошибках", r.text)
+        lessons.store.add_action("открой телек", [{"name": "volume", "args": {"change": 10}}], "confirmed")
+        r = await self.ask("чему ты научилась")
+        self.assertIn("«открой телек»", r.text)
+        r = await self.ask("забудь урок про телек")
+        self.assertIn("Забыла", r.text)
+        self.assertEqual(lessons.store.summary()[0], 0)
+        self.assertEqual(self.llama.bodies, [])
+
+    async def test_correction_asks_to_remember(self):
+        # не получилось → сказал по-другому → получилось: «Запомнить?» в конце ответа
+        self.llama.replies = [[call(0, "broken", "{}", id="a")], [text("Не вышло.")],
+                              [call(0, "volume", '{"change": 10}', id="b")]]
+        await self.ask("открой телек")
+        r = await self.ask("открой телеграм")
+        self.assertIn("Запомнить: «открой телек»", r.text)
+        self.assertIsNotNone(self.fb.pending())
+
+    async def test_teach_directly(self):
+        self.llama.replies = [[call(0, "volume", '{"change": 10}')]]
+        r = await self.ask("Когда я говорю телек, делай громче")
+        self.assertIn("«телек» — это", r.text)
+        self.assertEqual(lessons.store.exact("телек"), [{"name": "volume", "args": {"change": 10}}])
 
     async def test_name_question_without_model(self):
         r = await self.ask("Как тебя зовут?")

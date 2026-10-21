@@ -92,7 +92,7 @@ class AppsTest(unittest.IsolatedAsyncioTestCase):
     async def test_open_unknown(self):
         r = await tools.run("open_app", {"name": "фотошоп"})
         self.assertFalse(r.ok)
-        self.assertEqual(r.say, "Не нашёл приложение «фотошоп».")
+        self.assertEqual(r.say, "Не нашла приложение «фотошоп».")
 
     async def test_close_app(self):
         self.clients = [{"address": "0x1", "class": "discord", "title": "Discord", "workspace": {"id": 2}},

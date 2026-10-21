@@ -74,6 +74,10 @@ def entries() -> list:
 def _norm(name: str) -> str:
     name = re.sub(r"[^\w\s-]", " ", name.lower()).strip()
     first = name.split()[0] if name else ""
+    from .. import lessons                   # выученные: «телек» не нашла, поправили на telegram
+    learned = lessons.store.app(name) or lessons.store.app(first)
+    if learned:
+        return learned
     for k, v in ALIASES.items():
         # короткие прозвища («тг», «вк») — только целиком; длинные — по началу слова («файловый», «телегу»)
         if first == k or len(k) >= 4 and first.startswith(k):
