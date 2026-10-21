@@ -71,3 +71,19 @@ class VadMinTest(unittest.TestCase):
         self.assertTrue(default.speech(700.0))
         self.assertFalse(near.speech(700.0))
         self.assertTrue(near.speech(config.NEAR_MIN + 600))
+
+
+class LeakTest(unittest.TestCase):
+    def test_prompt_echo_is_leak(self):
+        # на шуме Whisper выдаёт саму подсказку — «Аянами, включи свет.»: она выскакивала и говорила,
+        # что светом управлять не умеет (замер: 2 из 3 на шуме)
+        from glass_assistant.stt import leaked
+        self.assertTrue(leaked("Аянами, включи свет.", config.WAKE_PROMPT))
+        self.assertTrue(leaked("Аянами! Аянами, включи свет.", config.WAKE_PROMPT))
+        self.assertTrue(leaked("включи свет", config.WAKE_PROMPT))
+
+    def test_real_calls_kept(self):
+        from glass_assistant.stt import leaked
+        for t in ("Аянами!", "Аянами.", "Аянами, включи музыку", "Какая погода, Аянами?", ""):
+            self.assertFalse(leaked(t, config.WAKE_PROMPT), t)
+        self.assertFalse(leaked("Аянами, включи свет.", None))

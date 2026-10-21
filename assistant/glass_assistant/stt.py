@@ -5,6 +5,7 @@ import asyncio
 import collections
 import io
 import os
+import re
 import time
 import wave
 
@@ -166,7 +167,11 @@ class Whisper:
                                 files={"file": ("speech.wav", to_wav(audio), "audio/wav")}, data=data)
             r.raise_for_status()
         self.used = time.monotonic()
-        return clean(r.json().get("text", ""))
+        text = clean(r.json().get("text", ""))
+        if leaked(text, prompt):
+            print(f"whisper: подсказка вместо речи — «{text}»", flush=True)
+            return ""
+        return text
 
     async def reap(self, cfg, keep: bool):
         if keep or not (self.proc and self.proc.returncode is None):
@@ -192,3 +197,17 @@ def clean(text: str) -> str:
     if not t or any(h in low for h in HALLUCINATIONS) or low.strip(" .!?…") in ("", "ммм", "м", "а"):
         return ""
     return t
+
+
+def _words(text: str) -> list:
+    return re.sub(r"[^\w\s]", " ", text.lower().replace("ё", "е")).split()
+
+
+def leaked(text: str, prompt: str | None) -> bool:
+    """Whisper на шуме выдаёт саму подсказку («Аянами, включи свет.») — это не речь. Утечка: все слова — из
+    подсказки, и есть не только имя (одно «Аянами!» — настоящий вызов)."""
+    if not prompt or not text:
+        return False
+    words, known = _words(text), set(_words(prompt))
+    name = set(_words(config.NAME))
+    return bool(words) and set(words) <= known and not set(words) <= name
