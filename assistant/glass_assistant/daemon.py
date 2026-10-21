@@ -40,7 +40,7 @@ import time
 import httpx2
 import numpy as np
 
-from . import chime, config, feedback, games
+from . import chime, config, feedback, games, lessons
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import route, sound, wake
@@ -57,6 +57,7 @@ FOLLOW_MAX = 5           # реплик подряд; дальше — снов�
 WAKE_GAP = 0.7           # с тишины — конец кусочка
 WAKE_MAX = 8.0           # с — длинный кусок (музыка, разговор рядом) режем, чтобы проверить имя
 # перебить: пока говорит, раз в BARGE_EVERY с разбираем последние BARGE_WIN с — не позвали ли по имени
+WAKE_LEARN_GAP = 10     # с между «почти именем» и настоящим вызовом — это был вариант имени
 BARGE_WIN = 2.5
 BARGE_EVERY = 1.0
 END = {"стоп", "хватит", "всё", "все", "отбой", "отмена", "пока", "спасибо", "спасибо всё", "спасибо все",
@@ -82,6 +83,7 @@ class Daemon:
         self.voice.on_level = self.level                 # пока говорит — свет острова дышит её голосом
         self.voice.on_say = self.said                    # и её фразы зажигаются в нём по буквам
         self._partial = None                             # черновик распознаётся — следующий не копим
+        self.near_hint = None            # («почти имя», когда): позовут по-настоящему следом — это был вариант имени
         self.clients = set()
         self.state = "idle"
         self.job = None
@@ -380,6 +382,7 @@ class Daemon:
                 if rest is None:
                     if hint := near_name(text, words):
                         print(f"wake: похоже на имя, но не оно: «{hint}» (громкость {peak:.0f})", flush=True)
+                        self.near_hint = (hint, time.monotonic())
                     continue
                 if self._echo(words, barge=False):
                     continue
@@ -388,6 +391,11 @@ class Daemon:
                     print(f"wake: «{text}» только с подсказкой — шум (громкость {peak:.0f})", flush=True)
                     continue
                 print(f"wake: «{text}» громкость {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
+                if self.near_hint and time.monotonic() - self.near_hint[1] < WAKE_LEARN_GAP:
+                    # «Аяками» — и тут же «Аянами»: так Whisper слышит имя; на третий раз будит и он
+                    if lessons.store.note_wake(self.near_hint[0]):
+                        print(f"wake: выучила вариант имени «{self.near_hint[0]}»", flush=True)
+                self.near_hint = None
                 if self._wake_paused():
                     return
                 if self.busy() or not self.voice.idle.is_set():
@@ -654,8 +662,15 @@ class Daemon:
 
 
 def after_wake(text: str, words, before: bool = True) -> str | None:
-    """Если во фразе есть имя ассистента — что к нему сказано ("" — только имя), иначе None."""
-    return wake(text, words, before)                   # «эй, Аянами …», «Ayanami, …», «Какая погода, Аянами?» — по звучанию
+    """Если во фразе есть имя ассистента — что к нему сказано ("" — только имя), иначе None.
+    Выученные варианты имени (lessons.wake_words) — только первым словом: в середине чужой речи не будят."""
+    rest = wake(text, words, before)                   # «эй, Аянами …», «Ayanami, …», «Какая погода, Аянами?» — по звучанию
+    learned = lessons.store.wake_words()
+    if rest is None and learned:
+        toks = text.split()
+        if toks and wake(toks[0], learned) is not None:
+            rest = text.split(None, 1)[1].lstrip(" ,.!?-—–…") if len(toks) > 1 else ""
+    return rest
 
 
 def near_name(text: str, words) -> str | None:

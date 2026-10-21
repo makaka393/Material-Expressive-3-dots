@@ -601,6 +601,22 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
                                                    ("quiet", 3.0)]))
         self.assertEqual(self.started, ["громче"])
 
+    async def test_wake_variant_learned_then_first_word_only(self):
+        # «Аяками» трижды перед настоящим вызовом — выучено; будит только первым словом фразы
+        from glass_assistant import lessons
+        from glass_assistant.daemon import after_wake
+        from tests import fresh_feedback
+        fresh_feedback()
+        for _ in range(3):
+            self.heard = ["Аяками, громче", "Аянами, громче"]
+            self.started.clear()
+            await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.8), ("quiet", 1.0), ("loud", 0.8),
+                                                       ("quiet", 3.0)]))
+        self.assertEqual(lessons.store.wake_words(), ["аяками"])
+        words = config.wake_words(self.cfg)
+        self.assertEqual(after_wake("Аяками, громче", words), "громче")
+        self.assertIsNone(after_wake("ну и Аяками громче", words))
+
     async def test_near_miss_logged(self):
         self.heard = ["Аяками, громче"]
         with patch("builtins.print") as out:
