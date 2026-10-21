@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 
@@ -18,14 +19,18 @@ PanelWindow {
     property bool locking: false
 
     function show(idle) {
-        if (open) return;
+        if (open || opening.running) return;
         byIdle = idle;
-        shownAt = Date.now();
-        open = true;
+        Assistant.prepareAod();
+        opening.restart();
     }
+    // сначала служба ассистента выгружает локальную модель — без этого видеопамяти на окно во весь экран не
+    // хватало (EGL_BAD_ALLOC) и AOD был пустым; затемнение и так проявляется секунду, задержки не видно
+    Timer { id: opening; interval: Assistant.online ? 450 : 1; onTriggered: { win.shownAt = Date.now(); win.open = true; } }
     // вернулся: если в настройках нужен пароль — сначала поднимаем экран блокировки,
     // и только потом убираем AOD (чтобы между ними не мелькнул рабочий стол)
     function hide() {
+        if (opening.running) { opening.stop(); return; }
         if (!open || locking) return;
         const need = byIdle && Config.aodLock >= 0 && Date.now() - shownAt >= Config.aodLock * 1000;
         if (!need) { open = false; return; }
@@ -37,6 +42,11 @@ PanelWindow {
     Binding { target: Config; property: "aodScreen"; value: win.open && win.screen ? win.screen.name : "" }
     // окна на время AOD становятся полностью прозрачными (остаются обои, затемнение и часы)
     Binding { target: WinHide; property: "hide"; value: win.open && Config.aodHideWindows }
+
+    // экран — явно: монитор, где сейчас фокус, иначе первый. Без этого окно оставалось на мониторе, которого уже
+    // нет (убрали тестовый headless 2026-10-21), и AOD не рисовался: «Could not create EGL surface»
+    screen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""))
+            ?? Quickshell.screens[0] ?? null
 
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore

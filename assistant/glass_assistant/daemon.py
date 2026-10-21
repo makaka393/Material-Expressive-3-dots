@@ -8,6 +8,7 @@
   {"cmd": "listen", "to": "claude"}              выслушать вопрос голосом и ответить голосом; второй раз — стоп
   {"cmd": "warm"} | {"cmd": "unload"}            загрузить локальную модель заранее | выгрузить
   {"cmd": "aod", "on": true}                     оболочка в AOD (отошли от компьютера) — слушать дальним микрофоном
+                                                 и выгрузить локальную модель: видеопамять нужна окну AOD
 Игровой режим (games.py) — не командой, а по метке $XDG_RUNTIME_DIR/glass-game: её ставит оболочка.
   {"cmd": "stop"}                                прервать: слушание, ответ, озвучку
   {"cmd": "say", "text": "...", "preview": true, "voice": "baya", "tone": 0.5, "speed": 1.1, "height": 0}
@@ -579,8 +580,15 @@ class Daemon:
             if not games.playing:
                 asyncio.create_task(self.local.warm(cfg))
         elif cmd == "aod":
-            self.aod = bool(msg.get("on"))
-            print("AOD: дальний микрофон" if self.aod else "AOD кончился: ближний микрофон", flush=True)
+            on = bool(msg.get("on"))
+            if on and not self.aod and not self.busy():
+                # видеопамять — окну AOD: с Gemma (3,3 ГБ) рядом с Whisper, видео-обоями и браузером поверхность
+                # во весь экран не выделялась (EGL_BAD_ALLOC) и AOD был пустым. Позовут — загрузится снова
+                await self.local.unload()
+            if on != self.aod:
+                print("AOD: дальний микрофон, локальная модель выгружена" if on else "AOD кончился: ближний микрофон",
+                      flush=True)
+            self.aod = on
         elif cmd == "unload":
             await self.local.unload()
         elif cmd == "stop":

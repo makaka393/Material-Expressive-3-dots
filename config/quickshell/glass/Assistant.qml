@@ -58,6 +58,12 @@ Singleton {
     // который не слышит разговоры и музыку вокруг
     readonly property bool aod: Config.aodScreen !== ""
     onAodChanged: tellAod()
+    // AOD вот-вот откроется: служба сначала освобождает видеопамять (выгружает локальную модель)
+    function prepareAod() {
+        if (!sock.connected) return;
+        sock.write(JSON.stringify({ cmd: "aod", on: true }) + "\n");
+        sock.flush();
+    }
     function tellAod() {
         if (!sock.connected) return;
         sock.write(JSON.stringify({ cmd: "aod", on: aod }) + "\n");

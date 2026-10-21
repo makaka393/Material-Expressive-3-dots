@@ -267,6 +267,9 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.d.aod)
         await self.d.command({"cmd": "aod", "on": True})
         self.assertTrue(self.d.aod)
+        # видеопамять — окну AOD: с Gemma (3,3 ГБ) рядом с Whisper, видео-обоями и браузером поверхность во весь
+        # экран не выделялась (EGL_BAD_ALLOC), и AOD был пустым
+        self.d.local.unload.assert_awaited()
         await self.d.command({"cmd": "aod", "on": False})
         self.assertFalse(self.d.aod)
 
