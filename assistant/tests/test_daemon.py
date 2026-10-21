@@ -239,6 +239,29 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         await self.d.level(0.2)
         self.assertEqual(self.ev("level"), [{"v": 0.457, "b": [0.1, 0.2, 0.3, 0.4]}, {"v": 0.2}])
 
+    async def test_partial_text_while_listening(self):
+        import numpy as np
+        self.d.state = "listening"
+        self.d.whisper.transcribe = AsyncMock(return_value="какая погода")
+        on = self.d.partial(config.load(), prefix="Аянами,")
+        await on(np.zeros(16000, dtype=np.int16))
+        await on(np.zeros(20000, dtype=np.int16))      # прошлый ещё распознаётся — не копим очередь
+        await self.d._partial
+        self.assertEqual(self.ev("partial"), [{"text": "Аянами, какая погода"}])
+        self.assertEqual(self.d.whisper.transcribe.await_count, 1)
+
+    async def test_partial_dropped_after_listening(self):
+        import numpy as np
+        self.d.state = "thinking"
+        self.d.whisper.transcribe = AsyncMock(return_value="поздно")
+        await self.d.partial(config.load())(np.zeros(16000, dtype=np.int16))
+        await self.d._partial
+        self.assertEqual(self.ev("partial"), [])
+
+    async def test_say_event(self):
+        await self.d.voice.on_say("Привет.", 0.123, 1.0)
+        self.assertEqual(self.ev("say"), [{"text": "Привет.", "at": 0.12, "dur": 1.0}])
+
     async def test_aod_switches_to_far_mic(self):
         # оболочка сообщает об AOD: от компьютера отошли — слушать дальним микрофоном
         self.assertFalse(self.d.aod)
@@ -513,6 +536,10 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
             self.lens.append(len(audio))
             return self.heard.pop(0) if self.heard else ""
         self.d.whisper.transcribe = transcribe
+
+        async def no_partial(audio):
+            pass
+        self.d.partial = lambda cfg, prefix="": no_partial     # черновики — отдельными тестами (DaemonTest)
         self.started = []
         self.d.start = lambda coro: (self.started.append(coro.cr_frame.f_locals.get("text") or coro.__qualname__),
                                      coro.close())

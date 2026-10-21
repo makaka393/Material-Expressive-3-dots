@@ -123,7 +123,16 @@ class SayTest(unittest.IsolatedAsyncioTestCase):
         v.ready = AsyncMock()
         cfg = {**config.DEFAULTS, "voice": "baya", "voice_tone": -0.5, "voice_speed": 1.1, "voice_height": 0.25}
         await v.say("Привет", cfg)
-        self.assertEqual(v.texts.get_nowait(), (0, "Привет", ("baya", -0.5, 1.1, 0.25)))
+        self.assertEqual(v.texts.get_nowait(), (0, "Привет", ("baya", -0.5, 1.1, 0.25), "Привет"))
+
+    async def test_say_keeps_text_to_show(self):
+        # на экран — как написано («12 °C»), в синтез — как произносится
+        v = Voice()
+        v.ready = AsyncMock()
+        await v.say("Сейчас 12 градусов.", config.DEFAULTS)
+        gen, spoken, _, shown = v.texts.get_nowait()
+        self.assertEqual(shown, "Сейчас 12 градусов.")
+        self.assertNotIn("12", spoken)
 
     def test_defaults(self):
         self.assertEqual((config.DEFAULTS["voice_tone"], config.DEFAULTS["voice_speed"], config.DEFAULTS["voice_height"]),
@@ -260,6 +269,24 @@ class LevelTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(got[0], 0.3)
         self.assertLess(got[-1], 0.05)
         self.assertEqual(int(max(range(4), key=lambda i: spec[0][i])), 0)     # 200 Гц — низ
+
+    async def test_say_timing_for_island(self):
+        # остров зажигает буквы фразы в такт голосу: когда фраза зазвучит и сколько длится
+        import numpy as np
+        v = Voice()
+        got = []
+
+        async def on_say(text, start, dur):
+            got.append((text, start, dur))
+        v.on_say = on_say
+        v._levels(np.zeros(48000, dtype="float32").tobytes(), v.gen, 0.12, "Привет.")
+        v._levels(np.zeros(24000, dtype="float32").tobytes(), v.gen, 0.0, "Как дела?")
+        await asyncio.sleep(0.01)
+        self.assertEqual([g[0] for g in got], ["Привет.", "Как дела?"])
+        self.assertAlmostEqual(got[0][1], 0.12, delta=0.03)
+        self.assertAlmostEqual(got[0][2], 1.0, places=3)
+        self.assertAlmostEqual(got[1][1], 1.12, delta=0.03)         # вторая — когда доиграет первая
+        self.assertAlmostEqual(got[1][2], 0.5, places=3)
 
     async def test_stop_cuts_levels(self):
         import numpy as np

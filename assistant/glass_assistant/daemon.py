@@ -17,7 +17,10 @@
 События (служба → все клиенты):
   {"ev": "state", "state": "idle|listening|transcribing|thinking|speaking", "wake": bool}
   {"ev": "level", "v": 0…1}       громкость микрофона, пока слушает
+  {"ev": "partial", "text": "..."}  черновик, пока говоришь (раз в ~0,8 с): живой текст в острове
   {"ev": "heard", "text": "..."}  что распознано
+  {"ev": "say", "text": "...", "at": 0.12, "dur": 2.3}   фраза зазвучит через at с и продлится dur с — остров
+                                  зажигает её буквы в такт голосу
   {"ev": "route", "brain": "local|claude", "text": "..."}   кто отвечает и на что (без «морковь»)
   {"ev": "delta", "text": "..."}  кусочек ответа
   {"ev": "action", "name": "...", "args": {...}, "ok": true, "show": "Следующий трек"}   выполнено действие
@@ -41,7 +44,7 @@ from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import route, sound, wake
 from .tools import base, power, timers
-from .stt import Mic, Vad, Whisper, record_utterance, FRAME, RATE
+from .stt import Mic, Vad, Whisper, record_utterance, FRAME, PARTIAL_EVERY, RATE
 from .tts import Sentences, Voice
 
 
@@ -76,6 +79,8 @@ class Daemon:
         self.whisper = Whisper()
         self.voice = Voice()
         self.voice.on_level = self.level                 # пока говорит — свет острова дышит её голосом
+        self.voice.on_say = self.said                    # и её фразы зажигаются в нём по буквам
+        self._partial = None                             # черновик распознаётся — следующий не копим
         self.clients = set()
         self.state = "idle"
         self.job = None
@@ -96,6 +101,27 @@ class Daemon:
     async def level(self, v, b=None):
         """Громкость (0…1) и спектр (доли четырёх полос) — микрофона, пока слушает, и её голоса, пока говорит."""
         await self.emit("level", v=round(v, 3), **({"b": b} if b else {}))
+
+    async def said(self, text, at, dur):
+        await self.emit("say", text=text, at=round(at, 2), dur=round(dur, 2))
+
+    def partial(self, cfg, prefix=""):
+        """Колбэк для записи: распознать сказанное с начала речи и прислать черновиком. Пока прошлый черновик
+        распознаётся, новые пропускаются; после того как слушать перестала, — не шлются."""
+        async def on(audio):
+            if self._partial and not self._partial.done():
+                return
+
+            async def run():
+                try:
+                    text = await self.whisper.transcribe(cfg, audio)
+                except Exception as e:
+                    print("черновик:", repr(e), flush=True)
+                    return
+                if text and self.state == "listening":
+                    await self.emit("partial", text=f"{prefix} {text}".strip())
+            self._partial = asyncio.create_task(run())
+        return on
 
     async def set_state(self, s):
         self.state = s
@@ -134,8 +160,9 @@ class Daemon:
         level = self.level
         pause = float(cfg.get("pause") or 2.0)
         src, low = config.mic(cfg, self.aod), config.speech_min(cfg, self.aod)
-        audio = await (record_utterance(src, level, max_wait=FOLLOW_WAIT, tail=pause, min_level=low) if depth
-                       else record_utterance(src, level, tail=pause, min_level=low))
+        on_partial = self.partial(cfg)
+        audio = await (record_utterance(src, level, max_wait=FOLLOW_WAIT, tail=pause, min_level=low, on_partial=on_partial)
+                       if depth else record_utterance(src, level, tail=pause, min_level=low, on_partial=on_partial))
         if audio is None:
             warm.cancel()
             return
@@ -378,7 +405,8 @@ class Daemon:
         try:
             if after_wake(text, words, before):             # «Аянами, поставь…» — дослушать, вдруг ещё говоришь
                 await self.set_state("listening")
-                more = await self._rest_of_phrase(cfg, queue, vad)
+                await self.emit("partial", text=text)       # «Аянами, поставь…» — сразу в остров, дальше дописывается
+                more = await self._rest_of_phrase(cfg, queue, vad, self.partial(cfg, prefix=text))
                 if self._wake_paused():                     # пока дослушивал — нажали Super+A
                     return
                 if more:
@@ -394,7 +422,7 @@ class Daemon:
             if not self.busy() and self.state != "idle":
                 await self.set_state("idle")
 
-    async def _rest_of_phrase(self, cfg, queue, vad):
+    async def _rest_of_phrase(self, cfg, queue, vad, on_partial=None):
         """Кадры после имени до «паузы в конце фразы» (её начало — уже прошедшие WAKE_GAP). [] — не говорил."""
         pause = float(cfg.get("pause") or 2.0)
         more, quiet, spoke = [], WAKE_GAP, False
@@ -409,6 +437,8 @@ class Daemon:
             quiet = 0.0 if talking else quiet + FRAME / RATE
             if len(more) % 2 == 0:
                 await self.emit("level", v=round(min(1.0, rms / 6000.0), 3))
+            if on_partial and spoke and len(more) % int(PARTIAL_EVERY * RATE / FRAME) == 0:
+                await on_partial(np.concatenate(more))
         return more if spoke else []
 
     def on_call(self, cfg):

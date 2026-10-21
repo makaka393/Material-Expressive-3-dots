@@ -106,6 +106,8 @@ class Voice:
         self.piper = {}                            # модель → PiperVoice
         self.on_level = None                       # async (0…1, полосы): громкость и спектр речи, пока звучит, — свет острова
         self.play_end = 0.0                        # когда доиграет отданное pw-play (часы цикла событий)
+        self.on_say = None                         # async (текст, через сколько с зазвучит, длительность): остров
+                                                   # зажигает буквы фразы в такт голосу
 
     def _load(self, path):
         import torch
@@ -186,20 +188,21 @@ class Voice:
         info = config.VOICES[voice[0]]
         if info.lang == "en" and len(CYR.findall(text)) > len(LAT.findall(text)):
             voice, info = ("xenia" if info.female else "aidar",) + voice[1:], config.VOICES["xenia"]
+        shown = " ".join(text.split())               # на экран — как написано, в синтез — как произносится
         text = speakable(text, info.engine, info.lang)
         if not text:
             return
         await self.ready(cfg)
         self.said.append((time.monotonic(), text))
         self.idle.clear()
-        await self.texts.put((self.gen, text, voice))
+        await self.texts.put((self.gen, text, voice, shown))
 
     def _more(self):
         return not self.texts.empty() or self.synthesizing or not self.pcms.empty()
 
     async def _synth_loop(self):
         while True:
-            gen, text, voice = await self.texts.get()
+            gen, text, voice, shown = await self.texts.get()
             self.synthesizing = True
             pcm = None
             if gen == self.gen:
@@ -209,13 +212,13 @@ class Voice:
                     print("tts:", repr(e), repr(text[:80]), flush=True)
             self.synthesizing = False
             if pcm is not None and gen == self.gen:
-                await self.pcms.put((gen, pcm))
+                await self.pcms.put((gen, pcm, shown))
             else:
                 self._maybe_idle()
 
     async def _play_loop(self):
         while True:
-            gen, pcm = await self.pcms.get()
+            gen, pcm, shown = await self.pcms.get()
             proc = None
             while True:                  # один ответ — один pw-play
                 if gen == self.gen:
@@ -228,10 +231,9 @@ class Voice:
                         await proc.stdin.drain()
                     except (BrokenPipeError, ConnectionResetError):
                         pass
-                    if self.on_level:
-                        self._levels(pcm, gen, lead)
+                    self._levels(pcm, gen, lead, shown)
                 try:                     # дальше ещё будет — ждём сколько надо; иначе чуть-чуть
-                    gen, pcm = await asyncio.wait_for(self.pcms.get(), None if self._more() else LINGER)
+                    gen, pcm, shown = await asyncio.wait_for(self.pcms.get(), None if self._more() else LINGER)
                 except asyncio.TimeoutError:
                     break
             if proc is not None and proc is self.proc:
@@ -244,23 +246,32 @@ class Voice:
                     self.proc = None
             self._maybe_idle()
 
-    def _levels(self, pcm, gen, lead):
+    def _levels(self, pcm, gen, lead, shown=None):
         """Громкость и спектр куска по 30 мс — в on_level в том темпе, в каком он будет звучать: pw-play играет
-        куски подряд, так что начало этого — когда кончится прошлый (или через lead, если проигрыватель новый)."""
+        куски подряд, так что начало этого — когда кончится прошлый (или через lead, если проигрыватель новый).
+        И сама фраза (shown) — в on_say: когда зазвучит и сколько длится."""
         import numpy as np
         from .spectrum import bands
         x = np.frombuffer(pcm, dtype=np.float32)
+        now = asyncio.get_running_loop().time()
+        start = max(now + lead, self.play_end)
+        self.play_end = start + len(x) / RATE
+        if self.on_say and shown:
+            asyncio.create_task(self._emit_say(shown, start - now, len(x) / RATE))
         step = RATE * 3 // 100
         n = len(x) // step
-        if n == 0:
+        if n == 0 or not self.on_level:
             return
         parts = x[:n * step].reshape(n, step).astype(np.float64)
         env = np.sqrt((parts ** 2).mean(axis=1))
         spec = [bands(p, RATE) for p in parts]
-        now = asyncio.get_running_loop().time()
-        start = max(now + lead, self.play_end)
-        self.play_end = start + len(x) / RATE
         asyncio.create_task(self._emit_levels(env, spec, start, step / RATE, gen))
+
+    async def _emit_say(self, text, start, dur):
+        try:
+            await self.on_say(text, start, dur)
+        except Exception as e:
+            print("tts: on_say:", repr(e), flush=True)
 
     async def _emit_levels(self, env, spec, start, dt, gen):
         loop = asyncio.get_running_loop()

@@ -44,7 +44,7 @@ Island {
     targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
                : mode === "media" || mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
                : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30) : compact.implicitWidth + 30
-    targetHeight: lens ? Theme.barHeight + 120 : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
+    targetHeight: lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
                 : mode === "media" ? 184 : mode === "weather" ? 196 : mode === "calendar" ? 328 : Theme.barHeight
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
@@ -242,6 +242,15 @@ Island {
         shot: root.shotTex
         tint: Theme.frost
         visible: root.lens || open > 0.01
+        // что говоришь ты и что отвечает она — по буквам, как строки песни
+        IslandLyrics {
+            id: lyrics
+            // посередине линзы, чуть ниже стыка со светом — не на нём
+            anchors { left: parent.left; right: parent.right; leftMargin: 28; rightMargin: 28 }
+            y: Theme.barHeight + 8 + (parent.height - Theme.barHeight - height) / 2
+            height: implicitHeight
+            active: root.lens
+        }
         MouseArea {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: parent.top; topMargin: Theme.barHeight }
             enabled: root.lens

@@ -56,6 +56,18 @@ class RecordTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(b) == 4 and abs(sum(b) - 1) < 0.02 for _, b in got))
         self.assertGreater(max(v for v, _ in got), 0.05)
 
+    async def test_partial_audio_while_speaking(self):
+        # живой текст в острове: пока говоришь, раз в ~0,8 с — всё сказанное с начала речи
+        parts = []
+
+        async def on_partial(audio):
+            parts.append(len(audio))
+        await record_utterance("", level, tail=0.5, on_partial=on_partial,
+                               frames=agen(frames([("quiet", 0.4), ("loud", 2.6), ("quiet", 1.0)])))
+        self.assertGreaterEqual(len(parts), 3)
+        self.assertEqual(parts, sorted(parts))
+        self.assertGreater(parts[0], RATE * 0.6)
+
 
 if __name__ == "__main__":
     unittest.main()

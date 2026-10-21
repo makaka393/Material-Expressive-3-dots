@@ -34,6 +34,8 @@ Singleton {
     property real level: 0                 // громкость: микрофона, пока слушает, её голоса — пока говорит
     property var bands: [0.25, 0.25, 0.25, 0.25]   // и доли четырёх полос спектра (свет острова)
     property string heard: ""              // вопрос: распознанный или набранный
+    property string live: ""               // что говоришь — черновиками, пока говоришь (текст в линзе)
+    signal sentence(string text, real at, real dur)   // её фраза зазвучит через at с и длится dur с
     property string answer: ""             // ответ, по мере появления
     property string backend: ""            // кто отвечает: claude | local (известно до ответа — событие route)
     property var actions: []               // что сделано в ответ: [{ name, ok, show }]
@@ -75,6 +77,7 @@ Singleton {
         switch (ev.ev) {
         case "state":
             if (ev.state === "listening" && state === "idle") { heard = ""; answer = ""; error = ""; voice = true; fresh(); }
+            if (ev.state === "listening" && state !== "listening") live = "";
             // ответ остаётся на экране: таймер — раньше, чем idle, иначе showing на миг гаснет и остров
             // Веги закрывается и открывается заново (с волной вызова)
             if (ev.state === "idle" && (answer !== "" || error !== "")) linger.restart();
@@ -83,7 +86,9 @@ Singleton {
             if (ev.state !== "listening") level = 0;
             break;
         case "level": level = ev.v; if (ev.b) bands = ev.b; break;
-        case "heard": heard = ev.text; answer = ""; break;
+        case "partial": live = ev.text; break;
+        case "heard": heard = ev.text; live = ev.text; answer = ""; break;
+        case "say": sentence(ev.text, ev.at, ev.dur); break;
         case "route":
             backend = ev.brain;
             // голосом спросили Claude — его ответ длинный, показываем в лаунчере, а не в острове

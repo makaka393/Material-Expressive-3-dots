@@ -17,6 +17,7 @@ from .spectrum import bands
 
 RATE = 16000
 FRAME = 480                       # 30 мс
+PARTIAL_EVERY = 0.8               # с — как часто, пока говоришь, распознавать сказанное (живой текст в острове)
 
 
 class Mic:
@@ -72,16 +73,18 @@ class Vad:
         return loud
 
 
-async def record_utterance(source, on_level, max_wait=6.0, max_len=30.0, tail=2.0, frames=None, min_level=450.0):
+async def record_utterance(source, on_level, max_wait=6.0, max_len=30.0, tail=2.0, frames=None, min_level=450.0,
+                           on_partial=None):
     """Ждёт начала речи (до max_wait с) и пишет до паузы tail с (настройка «пауза в конце фразы»: при 0,75 с
-    фразу обрывало на раздумье посреди неё). Возвращает int16 или None. frames — кадры вместо микрофона (тесты)."""
+    фразу обрывало на раздумье посреди неё). Возвращает int16 или None. frames — кадры вместо микрофона (тесты).
+    on_partial(звук с начала речи) — раз в PARTIAL_EVERY с, пока говоришь: живой текст в острове."""
     if frames is not None:
-        return await _collect(frames, on_level, max_wait, max_len, tail, min_level)
+        return await _collect(frames, on_level, max_wait, max_len, tail, min_level, on_partial)
     async with Mic(source) as mic:
-        return await _collect(mic.frames(), on_level, max_wait, max_len, tail, min_level)
+        return await _collect(mic.frames(), on_level, max_wait, max_len, tail, min_level, on_partial)
 
 
-async def _collect(frames, on_level, max_wait, max_len, tail, min_level=450.0):
+async def _collect(frames, on_level, max_wait, max_len, tail, min_level=450.0, on_partial=None):
     vad = Vad(min_level)
     chunks, started, quiet, n = [], False, 0.0, 0
     pre = []                                          # 300 мс до начала речи — не съесть первый слог
@@ -101,6 +104,8 @@ async def _collect(frames, on_level, max_wait, max_len, tail, min_level=450.0):
                 return None
             continue
         chunks.append(frame)
+        if on_partial and len(chunks) % int(PARTIAL_EVERY * RATE / FRAME) == 0:
+            await on_partial(np.concatenate(chunks))
         quiet = 0.0 if talking else quiet + FRAME / RATE
         if quiet >= tail or len(chunks) * FRAME / RATE >= max_len:
             break
