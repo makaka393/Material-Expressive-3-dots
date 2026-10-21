@@ -380,7 +380,11 @@ class Daemon:
                     continue
                 if self._echo(words, barge=False):
                     continue
-                print(f"wake: громкость имени {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
+                if not rest and not await self.whisper.transcribe(cfg, np.concatenate(chunk)):
+                    # одно имя — и без подсказки там тишина: Whisper дописал подсказку к шуму, не звали
+                    print(f"wake: «{text}» только с подсказкой — шум (громкость {peak:.0f})", flush=True)
+                    continue
+                print(f"wake: «{text}» громкость {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
                 if self._wake_paused():
                     return
                 if self.busy() or not self.voice.idle.is_set():

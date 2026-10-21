@@ -210,9 +210,13 @@ def _words(text: str) -> list:
 
 def leaked(text: str, prompt: str | None) -> bool:
     """Whisper на шуме выдаёт саму подсказку («Аянами, включи свет.») — это не речь. Утечка: все слова — из
-    подсказки, и есть не только имя (одно «Аянами!» — настоящий вызов)."""
+    подсказки, и есть не только имя (одно «Аянами!» — настоящий вызов), или в тексте подряд слова подсказки
+    после имени («включи свет») — с её речью или шумом вперемешку."""
     if not prompt or not text:
         return False
-    words, known = _words(text), set(_words(prompt))
+    words, pw = _words(text), _words(prompt)
     name = set(_words(config.NAME))
-    return bool(words) and set(words) <= known and not set(words) <= name
+    if words and set(words) <= set(pw) and not set(words) <= name:
+        return True
+    tail = pw[max(i for i, w in enumerate(pw) if w in name) + 1:] if name & set(pw) else pw
+    return bool(tail) and any(words[i:i + len(tail)] == tail for i in range(len(words)))

@@ -93,9 +93,14 @@ class LeakTest(unittest.TestCase):
         self.assertTrue(leaked("Аянами, включи свет.", config.WAKE_PROMPT))
         self.assertTrue(leaked("Аянами! Аянами, включи свет.", config.WAKE_PROMPT))
         self.assertTrue(leaked("включи свет", config.WAKE_PROMPT))
+        # подсказка вперемешку с её речью или шумом (AOD, 2026-10-21 19:18): «включи свет» — из подсказки,
+        # света у неё нет — это не просьба
+        self.assertTrue(leaked("Аянами, включи свет. Сегодня облачно.", config.WAKE_PROMPT))
+        self.assertTrue(leaked("Аянами, включи свет пожалуйста", config.WAKE_PROMPT))
 
     def test_real_calls_kept(self):
         from glass_assistant.stt import leaked
-        for t in ("Аянами!", "Аянами.", "Аянами, включи музыку", "Какая погода, Аянами?", ""):
+        for t in ("Аянами!", "Аянами.", "Аянами, включи музыку", "Какая погода, Аянами?", "",
+                  "Аянами, включи светлую тему", "свет мой зеркальце скажи"):
             self.assertFalse(leaked(t, config.WAKE_PROMPT), t)
         self.assertFalse(leaked("Аянами, включи свет.", None))

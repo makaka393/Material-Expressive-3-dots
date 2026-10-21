@@ -553,12 +553,20 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.d.emit = emit
 
     async def test_name_alone_chimes_fast(self):
-        self.heard = ["Аянами."]
+        self.heard = ["Аянами.", "А я нами."]               # второе — проверка без подсказки: речь есть
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0), ("quiet", 5)]))
         play.assert_called_once_with("wake")
         self.assertEqual(self.started, ["Daemon.listen"])
         self.assertLess(self.lens[0] / 16000, 1.6)          # кусочек кончился через 0,7 с тишины, не через 2
+
+    async def test_name_only_from_noise_ignored(self):
+        # на шуме с подсказкой Whisper пишет одно имя; без подсказки там тишина — не звали, не выскакивать
+        self.heard = ["Аянами!", ""]
+        with patch("glass_assistant.daemon.chime.play") as play:
+            await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0)]))
+        play.assert_not_called()
+        self.assertEqual(self.started, [])
 
     async def test_name_with_question_waits_for_rest(self):
         # «Аянами, поставь будильник» … секунда раздумья … «на семь» — одна просьба
