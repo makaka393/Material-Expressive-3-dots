@@ -27,6 +27,8 @@ Singleton {
     readonly property var aodFaces: ["bubble", "analog", "orbit", "dots", "planets", "horizon", "segments"]
     // выбранный циферблат; если в настройках остался удалённый или незнакомый — стрелки
     readonly property string aodFace: aodFaces.indexOf(cfg.aodClock) >= 0 ? cfg.aodClock : "analog"
+    // «Одни часы»: циферблат AOD — он же на замке и в виджетах «Часы»; при входе часы переезжают на стол (ClockFlight)
+    property alias oneClock: cfg.oneClock
     property alias aodTimeout: cfg.aodTimeout         // через сколько секунд простоя
     property alias aodDim: cfg.aodDim                 // насколько темнеет фон: 0.5…1
     property alias aodMusic: cfg.aodMusic
@@ -68,6 +70,7 @@ Singleton {
             property bool dnd: false
             property bool aodEnabled: true
             property string aodClock: "analog"
+            property bool oneClock: true
             property int aodTimeout: 300
             property real aodDim: 0.86
             property bool aodMusic: true

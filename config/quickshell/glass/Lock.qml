@@ -8,8 +8,9 @@ Scope {
     WlSessionLock {
         locked: Locker.locked
         WlSessionLockSurface {
+            id: ls
             color: "black"
-            LockSurface { anchors.fill: parent }
+            LockSurface { anchors.fill: parent; screenName: ls.screen ? ls.screen.name : "" }
         }
     }
 
@@ -25,7 +26,7 @@ Scope {
         Loader {
             anchors.fill: parent
             active: pv.visible
-            sourceComponent: LockSurface { preview: true }
+            sourceComponent: LockSurface { preview: true; screenName: pv.screen ? pv.screen.name : "" }
         }
     }
 }

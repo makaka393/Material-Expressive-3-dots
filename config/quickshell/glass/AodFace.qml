@@ -7,6 +7,7 @@ Item {
     id: face
 
     property bool open: true
+    property string screenName: ""
     signal dismiss()
     focus: true
     Keys.onPressed: face.dismiss()
@@ -14,14 +15,45 @@ Item {
     // общий прогресс появления — от него пляшут все элементы
     property real p: 0
     NumberAnimation on p { id: intro; from: 0; to: 1; duration: 1900; running: true }
-    onOpenChanged: if (open) intro.restart()
+    // AOD ушёл — виджет снова со своим циферблатом
+    onOpenChanged: {
+        if (open) { intro.restart(); takeOff(); }
+        else if (ClockFlight.lifted !== "") ClockFlight.lifted = "";
+    }
+
+    // ── «Одни часы»: часы взлетают с места виджета «Часы» (ClockFlight) вместо сборки с нуля.
+    // Окна на столе — взлёт быстрый (окна в это время гаснут — WinHide)
+    property var dock: null               // { cx, cy, k, s } — где был циферблат виджета
+    property bool fast: false
+    property real lift: 1                 // ход времени 0 → 1 (циферблату — fly)
+    property real liftU: 1                // ход пути — пружинкой M3
+    readonly property bool lifting: !!dock && lift < 1
+    function takeOff() {
+        const d = ClockFlight.dockGeom(screenName || ClockFlight.focused);
+        if (!d) { dock = null; return; }
+        dock = d;
+        hideDock.restart();
+        fast = ClockFlight.hasWindows(screenName || ClockFlight.focused);
+        lift = 0; liftU = 0;
+        liftAnim.restart();
+    }
+    readonly property int liftDur: fast ? 380 : 1150
+    // виджет прячет циферблат чуть позже: к этому времени AOD уже нарисовал свой — без пустого кадра
+    Timer { id: hideDock; interval: 80; onTriggered: if (face.open) ClockFlight.lifted = face.screenName || ClockFlight.focused }
+    Component.onDestruction: if (ClockFlight.lifted !== "") ClockFlight.lifted = ""
+    ParallelAnimation {
+        id: liftAnim
+        NumberAnimation { target: face; property: "lift"; from: 0; to: 1; duration: face.liftDur }
+        NumberAnimation { target: face; property: "liftU"; from: 0; to: 1; duration: face.liftDur
+                          easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spatial }
+    }
+    Component.onCompleted: { forceActiveFocus(); takeOff(); }
 
     opacity: face.open ? 1 : 0
     scale: face.open ? 1 : 0.94
     Behavior on opacity { NumberAnimation { duration: 220 } }
     Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.InCubic } }
 
-    Component.onCompleted: forceActiveFocus()
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
 
@@ -80,7 +112,23 @@ Item {
             style: Config.aodFace
             now: clock.date
             k: Math.max(0.8, face.height / 1440) * 1.35
-            p: face.p
+            p: face.dock ? 1 : face.p
+            fly: face.dock ? face.lift : 0
+            // взлёт: от места и размера виджета к своему (центр циферблата без даты)
+            readonly property real restX: stack.x + stack.width / 2
+            readonly property real restY: stack.y + faceH / 2
+            readonly property real fromScale: face.dock ? face.dock.k * face.dock.s / k : 1
+            transform: [
+                Scale {
+                    origin.x: clockItem.width / 2; origin.y: clockItem.faceH / 2
+                    xScale: clockItem.fromScale + (1 - clockItem.fromScale) * face.liftU
+                    yScale: xScale
+                },
+                Translate {
+                    x: face.dock ? (face.dock.cx - clockItem.restX) * (1 - face.liftU) : 0
+                    y: face.dock ? (face.dock.cy - clockItem.restY) * (1 - face.liftU) : 0
+                }
+            ]
         }
 
         // ── виджеты

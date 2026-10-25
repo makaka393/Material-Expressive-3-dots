@@ -62,7 +62,9 @@ Item {
             visible: t.type === "clock"
             width: parent.width
             spacing: 8
-            Label { text: I18n.t("Циферблат", "Clock face"); size: 13; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+            Label { text: Config.oneClock ? I18n.t("Циферблат · один на AOD, замке и столе", "Clock face · same on AOD, lock and desktop")
+                                          : I18n.t("Циферблат", "Clock face")
+                    size: 13; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
             Grid {
                 columns: 4
                 spacing: 8
@@ -79,7 +81,7 @@ Item {
                     Item {
                         id: fc
                         required property var modelData
-                        readonly property bool on: (Config.aodFaces.indexOf(t.cfg.face) >= 0 ? t.cfg.face : Config.aodFace) === modelData.id
+                        readonly property bool on: (!Config.oneClock && Config.aodFaces.indexOf(t.cfg.face) >= 0 ? t.cfg.face : Config.aodFace) === modelData.id
                         width: (col.width - 24) / 4; height: width + 20
                         Rectangle {
                             id: fcBox
@@ -102,7 +104,7 @@ Item {
                                 text: fc.modelData.t; size: 11; weight: fc.on ? 750 : 550; color: fc.on ? Theme.primaryText : Theme.fgVariant; elide: Text.ElideNone }
                         scale: fcMouse.pressed ? 0.94 : 1
                         Behavior on scale { Anim { kind: "fast" } }
-                        MouseArea { id: fcMouse; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: t.set("face", fc.modelData.id) }
+                        MouseArea { id: fcMouse; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { if (Config.oneClock) Config.aodClock = fc.modelData.id; else t.set("face", fc.modelData.id); } }
                     }
                 }
             }

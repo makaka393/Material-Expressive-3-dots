@@ -24,6 +24,8 @@ Column {
             enabled: pl.clock.p >= 1
             RotationAnimation { direction: RotationAnimation.Clockwise; duration: 900; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
         }
+        // перелёт: планета делает лишний виток (на целый оборот — встаёт на своё место)
+        readonly property real orbitDeg: minDeg + 360 * pl.clock.flyE
         function px(deg, r) { return d / 2 + r * Math.sin(deg * Math.PI / 180); }
         function py(deg, r) { return d / 2 - r * Math.cos(deg * Math.PI / 180); }
 
@@ -56,7 +58,7 @@ Column {
             width: 150 * pl.k; height: width
             kind: "cookie"; lobes: 12
             color: pl.clock.cFill
-            scale: pl.clock.at(0.02, 0.6)
+            scale: pl.clock.at(0.02, 0.6) * (1 + 0.12 * pl.clock.env)      // перелёт: солнце пульсирует
             rotation: sys.minDeg / 12
         }
         Row {
@@ -78,8 +80,8 @@ Column {
         // планета: минуты
         Item {
             width: 88 * pl.k; height: width
-            x: sys.px(sys.minDeg, sys.rOut) - width / 2
-            y: sys.py(sys.minDeg, sys.rOut) - height / 2
+            x: sys.px(sys.orbitDeg, sys.rOut) - width / 2
+            y: sys.py(sys.orbitDeg, sys.rOut) - height / 2
             scale: pl.clock.at(0.22, 0.55)
             Rectangle {
                 anchors.fill: parent

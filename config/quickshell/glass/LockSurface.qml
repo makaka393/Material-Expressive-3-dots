@@ -12,6 +12,7 @@ Item {
 
     property bool preview: false
     property bool active: false
+    property string screenName: ""
     readonly property real k: Math.max(0.6, height / 1440)
 
     // ── обои: настоящий файл и картинка для фона (у видео — его кадр); путь Locker знает заранее
@@ -53,6 +54,17 @@ Item {
             }
             s.wake();
             if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) { Locker.submit(); ev.accepted = true; }
+        }
+    }
+    // вход: где сейчас часы — оттуда они полетят на стол (только монитор с фокусом)
+    Connections {
+        target: Locker
+        function onUnlocking() {
+            const name = s.screenName || ClockFlight.focused;
+            if (name !== ClockFlight.focused) return;
+            const a = wakeClock.mapToItem(null, 0, 0), b = wakeClock.mapToItem(null, wakeClock.width, 0);
+            const c = wakeClock.mapToItem(null, wakeClock.width / 2, wakeClock.faceH / 2);
+            ClockFlight.lockFrom = { screen: name, cx: c.x, cy: c.y, k: wakeClock.k, s: (b.x - a.x) / Math.max(1, wakeClock.width), active: s.active };
         }
     }
     Connections {
@@ -152,6 +164,7 @@ Item {
             Behavior on scale { enabled: s.wakeT >= 1; Anim { kind: "spatial" } }
             k: s.k * 1.15
             p: s.p
+            fly: s.waking ? s.wakeT : 0           // с AOD переезжают своим движением циферблата
         }
         Rectangle {
             id: weatherPill

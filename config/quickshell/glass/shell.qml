@@ -17,6 +17,11 @@ ShellRoot {
     Launcher {}
     Aod {}
     Lock {}
+    // перелёт часов с замка на стол («Одни часы», ClockFlight)
+    Variants {
+        model: Quickshell.screens
+        FlightWindow {}
+    }
     Hotkeys {}
     Desktop {}
 }

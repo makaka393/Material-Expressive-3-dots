@@ -23,6 +23,7 @@ Column {
         property real k: 1
         property real appear: 1
         property bool bound: false           // анимировать ли смену (после появления)
+        property int di: 0                   // номер цифры: по нему идёт «змейка» перелёта
 
         readonly property real w: 118 * k
         readonly property real h: 216 * k
@@ -47,12 +48,17 @@ Column {
                 required property var modelData
                 required property int index
                 readonly property bool lit: dg.on.indexOf(modelData.id) >= 0
+                // перелёт: «змейка» гасит сегменты по порядку (цифра за цифрой) и зажигает снова
+                readonly property real snake: {
+                    const d = sg.clock.flyT * (28 + 9) - (dg.di * 7 + index);
+                    return d > 0 && d < 9 ? Math.sin(Math.PI * d / 9) : 0;
+                }
                 x: modelData.x; y: modelData.y
                 width: modelData.w; height: modelData.h
                 radius: Math.min(width, height) / 2
                 color: lit ? dg.lit : Qt.alpha(sg.clock.cFg, 0.07)
-                scale: (lit ? 1 : 0.9) * Math.min(1.1, dg.appear)
-                opacity: Math.min(1, dg.appear * 1.5)
+                scale: (lit ? 1 : 0.9) * Math.min(1.1, dg.appear) * (1 - 0.35 * snake)
+                opacity: Math.min(1, dg.appear * 1.5) * (1 - 0.85 * snake)
                 Behavior on color { ColorAnimation { duration: 320 } }
                 Behavior on scale { enabled: dg.bound; NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
             }
@@ -62,8 +68,8 @@ Column {
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 26 * sg.k
-        Digit { ch: sg.clock.hh[0]; lit: sg.clock.cPrimary; k: sg.k; appear: sg.clock.at(0.04, 0.5); bound: sg.clock.p >= 1 }
-        Digit { ch: sg.clock.hh[1]; lit: sg.clock.cPrimary; k: sg.k; appear: sg.clock.at(0.10, 0.5); bound: sg.clock.p >= 1 }
+        Digit { di: 0; ch: sg.clock.hh[0]; lit: sg.clock.cPrimary; k: sg.k; appear: sg.clock.at(0.04, 0.5); bound: sg.clock.p >= 1 }
+        Digit { di: 1; ch: sg.clock.hh[1]; lit: sg.clock.cPrimary; k: sg.k; appear: sg.clock.at(0.10, 0.5); bound: sg.clock.p >= 1 }
         // двоеточие
         Item {
             width: 30 * sg.k; height: 216 * sg.k
@@ -79,8 +85,8 @@ Column {
                 }
             }
         }
-        Digit { ch: sg.clock.mm[0]; k: sg.k; appear: sg.clock.at(0.20, 0.5); bound: sg.clock.p >= 1 }
-        Digit { ch: sg.clock.mm[1]; k: sg.k; appear: sg.clock.at(0.26, 0.5); bound: sg.clock.p >= 1 }
+        Digit { di: 2; ch: sg.clock.mm[0]; k: sg.k; appear: sg.clock.at(0.20, 0.5); bound: sg.clock.p >= 1 }
+        Digit { di: 3; ch: sg.clock.mm[1]; k: sg.k; appear: sg.clock.at(0.26, 0.5); bound: sg.clock.p >= 1 }
     }
     Label {
         visible: sg.clock.showDate

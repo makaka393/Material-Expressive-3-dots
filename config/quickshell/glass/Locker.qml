@@ -24,6 +24,8 @@ Singleton {
     property int tries: 0
     property bool testing: false
     property bool wake: false            // заперли, уходя с AOD: экран «просыпается» из AOD, без заставки
+    property bool arming: false          // ждём снимок экрана для входа «как на iOS» (ClockFlight.arm)
+    signal unlocking()                   // вот-вот откроемся: LockSurface отдаёт место часов для перелёта на стол
 
     // обои для экрана блокировки — узнаём заранее, чтобы при блокировке не мелькал чёрный экран
     property string wallFile: ""
@@ -58,7 +60,15 @@ Singleton {
     readonly property string startedFile: inst + "/glass-started"     // оболочка в этом сеансе уже запускалась
 
     function reset() { text = ""; checking = false; failed = false; }
+    // Перед блокировкой окно перелёта снимает экран (до 150 мс) — после входа этот кадр проявится
+    // из уменьшенного, если на столе есть окна. С AOD снимок уже сделан, когда AOD открывался
     function lock(fromAod) {
+        if (locked || arming) return;
+        if (fromAod === true || !ClockFlight.enabled) { lockNow(fromAod); return; }
+        arming = true;
+        ClockFlight.arm(() => { root.arming = false; root.lockNow(false); });
+    }
+    function lockNow(fromAod) {
         if (locked) return;
         wake = fromAod === true;
         preview = false;
@@ -68,6 +78,14 @@ Singleton {
     }
     function unlock() {
         if (pam.active) pam.abort();
+        if (releasing.running) return;
+        // часы с замка улетают на стол (ClockFlight / FlightWindow): замок снимаем через миг, когда окно
+        // перелёта уже нарисовало то же, что на замке, — иначе на кадр мелькает стол
+        if (shown) { unlocking(); if (ClockFlight.land()) { releasing.restart(); return; } }
+        release();
+    }
+    Timer { id: releasing; interval: 60; onTriggered: root.release() }
+    function release() {
         Quickshell.execDetached(["rm", "-f", lockedFile]);
         locked = false;
         preview = false;
@@ -125,6 +143,6 @@ Singleton {
         command: ["sh", "-c", 'hyprctl keyword misc:allow_session_lock_restore 1 >/dev/null 2>&1; '
             + '[ -e "$0" ] && exit 0; [ -e "$1" ] && exit 1; : > "$1"; grep -q \'"lockOnStart": *true\' "$2"',
             root.lockedFile, root.startedFile, Config.dir + "/settings.json"]
-        onExited: code => { if (code === 0) root.lock(); }
+        onExited: code => { if (code === 0) root.lockNow(); }        // сразу, без снимка: стол ещё пуст
     }
 }

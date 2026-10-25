@@ -33,6 +33,8 @@ Column {
         Behavior on tt { enabled: hz.clock.p >= 1; NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
         readonly property real grow: Math.min(1, hz.clock.at(0.1, 0.8))
         readonly property real ang: Math.PI * (1 - tt * grow)              // π — слева, 0 — справа
+        // перелёт: светило заходит за горизонт к середине пути и восходит на своё место, след дуги гаснет
+        readonly property real sink: hz.clock.env
 
         anchors.horizontalCenter: parent.horizontalCenter
         width: w; height: 250 * hz.k
@@ -71,7 +73,7 @@ Column {
                 strokeWidth: 6 * hz.k
                 capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: sky.w / 2; centerY: sky.baseY; radiusX: sky.rx; radiusY: sky.ry
-                               startAngle: 180; sweepAngle: Math.max(0.5, 180 * sky.tt * sky.grow) }
+                               startAngle: 180; sweepAngle: Math.max(0.5, 180 * sky.tt * sky.grow * (1 - sky.sink)) }
             }
             // горизонт
             ShapePath {
@@ -89,8 +91,9 @@ Column {
             id: body
             width: 76 * hz.k; height: width
             x: sky.w / 2 + sky.rx * Math.cos(sky.ang) - width / 2
-            y: sky.baseY - sky.ry * Math.sin(sky.ang) - height / 2
-            scale: hz.clock.at(0.2, 0.6)
+            y: sky.baseY - sky.ry * Math.sin(sky.ang) * (1 - sky.sink) - height / 2 + sky.sink * height * 0.9
+            scale: hz.clock.at(0.2, 0.6) * (1 - 0.25 * sky.sink)
+            opacity: 1 - 0.85 * sky.sink
             Rectangle {                                  // свечение
                 anchors.centerIn: parent
                 width: parent.width * 1.7; height: width; radius: width / 2

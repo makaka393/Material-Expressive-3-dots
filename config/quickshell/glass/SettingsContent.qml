@@ -428,7 +428,7 @@ Item {
             onMoved: v => { if (Theme.m3) Config.m3Opacity = Math.round(v * 100) / 100; else Config.glassOpacity = Math.round(v * 100) / 100; }
         }
 
-        // ── сила размытия: только у стекла (блюр Hyprland общий на всю систему — см. Blur.qml)
+        // ── сила размытия: только у стекла; у M3 размытие постоянное, как в Android 17 (блюр Hyprland общий на всю систему — см. Blur.qml)
         Item {
             id: blurBox
             anchors { top: opSlider.bottom }
@@ -695,6 +695,39 @@ Item {
                             onClicked: { Config.aodClock = cc.modelData.id; replay.restart(); }
                         }
                     }
+                }
+                // восьмая клетка: «Одни часы» — тот же циферблат на AOD, замке и виджете «Часы»,
+                // при входе часы переезжают с замка на стол (ClockFlight)
+                Item {
+                    width: (aodBody.width - 36) / 4
+                    height: 130
+                    scale: ocMouse.pressed ? 0.96 : 1
+                    Behavior on scale { Anim { kind: "fast" } }
+                    Rectangle {
+                        id: ocFace
+                        width: parent.width; height: 100
+                        radius: Config.oneClock ? 22 : 34
+                        color: Config.oneClock ? Theme.secondaryContainer : Theme.glassChip
+                        Behavior on radius { Anim { kind: "fast" } }
+                        Behavior on color { ColorAnimation { duration: 160 } }
+                        Icon {
+                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 14 }
+                            name: "devices"; size: 30; fill: Config.oneClock ? 1 : 0
+                            color: Config.oneClock ? Theme.secondaryContainerFg : Theme.fg
+                        }
+                        M3Switch {
+                            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
+                            scale: 0.85
+                            checked: Config.oneClock
+                            onToggled: Config.oneClock = !Config.oneClock
+                        }
+                    }
+                    Label {
+                        anchors { top: ocFace.bottom; topMargin: 8; horizontalCenter: parent.horizontalCenter }
+                        text: I18n.t("Одни часы", "One clock"); size: 14; weight: Config.oneClock ? 750 : 550
+                        color: Config.oneClock ? Theme.primary : Theme.fg; elide: Text.ElideNone
+                    }
+                    MouseArea { id: ocMouse; anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: Config.oneClock = !Config.oneClock }
                 }
             }
 

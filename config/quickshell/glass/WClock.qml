@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 
 // Часы — любой из циферблатов AOD (формы, стрелки, орбита, точки, планеты, горизонт, сегменты),
 // по умолчанию тот же, что выбран для AOD. Подложка — стекло темы (размытие и прозрачность как
@@ -12,11 +13,30 @@ Item {
     property string wid: ""
     property var cfg: ({})
 
-    readonly property string face: Config.aodFaces.indexOf(cfg.face) >= 0 ? cfg.face : Config.aodFace
+    // «Одни часы» — циферблат AOD; иначе свой из «Настроить» (а без него — тоже как у AOD)
+    readonly property string face: !Config.oneClock && Config.aodFaces.indexOf(cfg.face) >= 0 ? cfg.face : Config.aodFace
     readonly property bool dated: height >= 300 && width >= 300
     readonly property bool bare: cfg.bg === "none"
     readonly property bool inner: face === "analog" || face === "bubble"       // подложка — внутри циферблата
     readonly property bool round: face === "orbit" || face === "planets"
+
+    // «Одни часы»: этот виджет — место посадки часов с замка (ClockFlight). Только виджеты стола
+    // (у них есть wid), не превью в каталоге. Пока на его место садится копия — свой циферблат прячем
+    readonly property string screenName: wid !== "" && QsWindow.window && QsWindow.window.screen ? QsWindow.window.screen.name : ""
+    readonly property bool landing: screenName !== "" && (ClockFlight.landing === screenName || ClockFlight.lifted === screenName)
+    onScreenNameChanged: if (screenName !== "") ClockFlight.setDock(screenName, root)
+    Component.onCompleted: if (screenName !== "") ClockFlight.setDock(screenName, root)
+    Component.onDestruction: ClockFlight.dropDock(screenName, root)
+    // где циферблат: центр (без даты) в координатах экрана, k и полный масштаб (виджет + рабочий стол)
+    function dockGeom() {
+        const a = clock.mapToItem(null, 0, 0), b = clock.mapToItem(null, clock.width, 0);
+        const c = clock.mapToItem(null, clock.width / 2, clock.faceH / 2);
+        return { cx: c.x, cy: c.y, k: clock.k, s: (b.x - a.x) / Math.max(1, clock.width) };
+    }
+    // после посадки подложка проявляется (циферблат — сразу: копия над ним гаснет сама)
+    property real plate: 1
+    onLandingChanged: if (landing) { plateIn.stop(); plate = 0; } else plateIn.restart()
+    NumberAnimation { id: plateIn; target: root; property: "plate"; to: 1; duration: 320; easing.type: Easing.OutCubic }
 
     // цвета и подложка-плашка для циферблатов без своих фигур
     WidgetSurface {
@@ -32,7 +52,7 @@ Item {
         width: root.round ? Math.min(root.width, Math.max(fw, fh)) : Math.min(root.width, fw)
         height: root.round ? width : Math.min(root.height, fh)
         radius: Math.min(40, height / 2)
-        opacity: Math.min(1, clock.pp * 3)
+        opacity: Math.min(1, clock.pp * 3) * root.plate
     }
 
     AodClock {
@@ -51,6 +71,7 @@ Item {
         surface: root.bare || !root.inner ? null : { cfg: root.cfg, tone: "neutral" }
         property real pp: 0
         p: pp
+        visible: !root.landing
         // вписать целиком (k задаёт «чертёж», масштаб — в размер виджета; плашке оставляем поля)
         readonly property real inset: root.bare || root.inner ? 8 : (root.round ? 22 : 34)
         scale: implicitWidth > 0 && implicitHeight > 0

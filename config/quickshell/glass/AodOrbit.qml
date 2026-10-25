@@ -19,7 +19,9 @@ Column {
         // доля часа; при появлении дуга «дорастает» до неё
         property real frac: o.clock.now.getMinutes() / 60
         Behavior on frac { enabled: o.clock.p >= 1; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-        readonly property real sweep: Math.max(0.004, frac * grow) * Math.PI * 2
+        // перелёт: дуга добегает до полного круга к середине пути и сжимается обратно к минутам
+        readonly property real shown: frac * grow
+        readonly property real sweep: Math.max(0.004, shown + (0.985 - shown) * o.clock.env) * Math.PI * 2
 
         anchors.horizontalCenter: parent.horizontalCenter
         width: d; height: d
@@ -27,6 +29,7 @@ Column {
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
+            rotation: 360 * o.clock.flyE          // перелёт: кольцо делает оборот
             // оставшаяся часть часа — ровная тонкая дорожка
             ShapePath {
                 fillColor: "transparent"

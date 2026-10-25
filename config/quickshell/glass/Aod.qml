@@ -26,14 +26,23 @@ PanelWindow {
     }
     // сначала служба ассистента выгружает локальную модель — без этого видеопамяти на окно во весь экран не
     // хватало (EGL_BAD_ALLOC) и AOD был пустым; затемнение и так проявляется секунду, задержки не видно
-    Timer { id: opening; interval: Assistant.online ? 450 : 1; onTriggered: { win.shownAt = Date.now(); win.open = true; } }
+    // перед тем как гасить окна — снимок экрана для входа «как на iOS» (ClockFlight; до 150 мс)
+    Timer {
+        id: opening
+        interval: Assistant.online ? 450 : 1
+        onTriggered: ClockFlight.arm(() => {
+            if (win.byIdle && !idle.isIdle) { ClockFlight.disarm(); return; }      // пока снимали — вернулся
+            win.shownAt = Date.now();
+            win.open = true;
+        })
+    }
     // вернулся: если в настройках нужен пароль — сначала поднимаем экран блокировки,
     // и только потом убираем AOD (чтобы между ними не мелькнул рабочий стол)
     function hide() {
         if (opening.running) { opening.stop(); return; }
         if (!open || locking) return;
         const need = byIdle && Config.aodLock >= 0 && Date.now() - shownAt >= Config.aodLock * 1000;
-        if (!need) { open = false; return; }
+        if (!need) { open = false; ClockFlight.disarm(); return; }       // без замка снимок не нужен
         locking = true;
         Locker.lock(true);        // экран блокировки «проснётся» из AOD
         lockDelay.restart();
@@ -100,6 +109,7 @@ PanelWindow {
         active: win.visible
         sourceComponent: AodFace {
             open: win.open
+            screenName: win.screen ? win.screen.name : ""
             onDismiss: win.hide()
         }
     }

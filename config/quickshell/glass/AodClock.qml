@@ -9,7 +9,9 @@ import QtQuick.Shapes
 //   planets  — час в «солнце», минуты — планета на орбите (AodPlanets)
 //   horizon  — солнце или луна на дуге над горизонтом (AodHorizon)
 //   segments — семисегментные цифры из мягких пилюль (AodSegments)
-// k — масштаб (1 — на весь экран, ~0.3 — превью в настройках), p — прогресс появления 0…1.
+// k — масштаб (1 — на весь экран, ~0.3 — превью в настройках), p — прогресс появления 0…1,
+// fly — прогресс перелёта между AOD, замком и столом 0…1 (ClockFlight): у каждого стиля своё движение,
+// в покое (0 и 1) циферблат выглядит как обычно.
 Item {
     id: c
 
@@ -17,6 +19,7 @@ Item {
     property date now: new Date()
     property real k: 1
     property real p: 1
+    property real fly: 0
     property bool showDate: true
     // цвета циферблата: на AOD и экране блокировки — цвета темы, на рабочем столе виджет «Часы»
     // передаёт свои (ink), подобранные под его фон, — иначе на светлом стекле светлые стрелки терялись.
@@ -49,6 +52,16 @@ Item {
     function back(t) { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
     function at(delay, len) { const t = clamp01((p - delay) / len); return t <= 0 ? 0 : back(t); }
     function fade(delay, len) { const t = clamp01((p - delay) / len); return 1 - Math.pow(1 - t, 3); }
+
+    // перелёт: env — всплеск к середине пути (0 на старте и на посадке), flyE — плавный ход 0 → 1
+    // (добавки поворота «лишний оборот» берут его: на 1 оборот целый — стрелки там же, где и были)
+    readonly property real flyT: clamp01(fly)
+    readonly property real env: Math.sin(Math.PI * flyT)
+    readonly property real flyE: flyT * flyT * (3 - 2 * flyT)
+    // всплеск со сдвигом по номеру элемента: i-й из n начинает чуть позже — волна
+    function wave(i, n) { const t = clamp01(flyT * 1.5 - 0.5 * i / Math.max(1, n - 1)); return Math.sin(Math.PI * t); }
+    // высота самого циферблата без даты: центр перелёта — центр циферблата, а не всей колонки с датой
+    readonly property real faceH: ld.item && ld.item.children.length > 0 ? ld.item.children[0].height : implicitHeight
 
     implicitWidth: ld.item ? ld.item.implicitWidth : 0
     implicitHeight: ld.item ? ld.item.implicitHeight : 0
@@ -93,14 +106,16 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property real s: c.at(0.06 + index * 0.08, 0.55)
+                        // перелёт: фигуры по очереди поворачиваются и «вздыхают» волной
+                        readonly property real w: c.wave(index, 4)
                         width: 140 * c.k; height: 140 * c.k
                         AodShape {
                             anchors.fill: parent
                             visible: !c.surface
                             kind: cell.modelData.shape
                             color: Qt.alpha(cell.modelData.bg, 0.92)
-                            scale: cell.s
-                            rotation: (1 - Math.min(1, cell.s)) * (cell.index % 2 ? 40 : -40)
+                            scale: cell.s * (1 + 0.16 * cell.w)
+                            rotation: (1 - Math.min(1, cell.s)) * (cell.index % 2 ? 40 : -40) + cell.w * (cell.index % 2 ? 72 : -72)
                         }
                         WidgetSurface {
                             id: cellSurf
@@ -110,8 +125,8 @@ Item {
                             defaultBg: "blur"
                             shape: cell.modelData.shape
                             tintOverride: cell.modelData.bg
-                            scale: cell.s
-                            rotation: (1 - Math.min(1, cell.s)) * (cell.index % 2 ? 40 : -40)
+                            scale: cell.s * (1 + 0.16 * cell.w)
+                            rotation: (1 - Math.min(1, cell.s)) * (cell.index % 2 ? 40 : -40) + cell.w * (cell.index % 2 ? 72 : -72)
                         }
                         AodDigit {
                             anchors.centerIn: parent
@@ -120,6 +135,7 @@ Item {
                             // на рабочем столе форма — стекло: цифра подстраивается под то, что под ней видно
                             color: c.surface ? Theme.legible(cell.modelData.fg, cellSurf.seen, 4.5) : cell.modelData.fg
                             appear: c.at(0.14 + cell.index * 0.08, 0.5)
+                            scale: 1 - 0.12 * cell.w
                         }
                     }
                 }
@@ -157,14 +173,14 @@ Item {
                     shape: "cookie"
                     lobes: 12
                     scale: dial.s
-                    rotation: (1 - Math.min(1, dial.s)) * -120
+                    rotation: (1 - Math.min(1, dial.s)) * -120 + 30 * c.flyE
                 }
                 Shape {
                     anchors.fill: parent
                     visible: !c.surface
                     preferredRendererType: Shape.CurveRenderer
                     scale: dial.s
-                    rotation: (1 - Math.min(1, dial.s)) * -120
+                    rotation: (1 - Math.min(1, dial.s)) * -120 + 30 * c.flyE       // перелёт: доворот на один зубец
                     ShapePath {
                         fillColor: Qt.alpha(c.cPrimary, 0.16)
                         strokeWidth: -1
@@ -201,10 +217,14 @@ Item {
                     x: dial.d / 2 - width / 2; y: dial.d / 2 - height + width / 2
                     color: c.cPrimary
                     antialiasing: true
-                    transform: Rotation {
-                        origin.x: 11 * c.k; origin.y: dial.d * 0.27
-                        angle: ((c.now.getHours() % 12) * 30 + c.now.getMinutes() * 0.5) * Math.min(1.04, c.at(0.2, 0.7)) - 90 * (1 - Math.min(1, c.at(0.2, 0.7)))
-                    }
+                    transform: [
+                        Rotation {
+                            origin.x: 11 * c.k; origin.y: dial.d * 0.27
+                            angle: ((c.now.getHours() % 12) * 30 + c.now.getMinutes() * 0.5) * Math.min(1.04, c.at(0.2, 0.7)) - 90 * (1 - Math.min(1, c.at(0.2, 0.7)))
+                        },
+                        // перелёт: лишний оборот — отдельным поворотом, без Behavior (иначе на сбросе открутится назад)
+                        Rotation { origin.x: 11 * c.k; origin.y: dial.d * 0.27; angle: 360 * c.flyE }
+                    ]
                 }
                 // минутная
                 Rectangle {
@@ -212,11 +232,14 @@ Item {
                     x: dial.d / 2 - width / 2; y: dial.d / 2 - height + width / 2
                     color: c.cFg
                     antialiasing: true
-                    transform: Rotation {
-                        origin.x: 6 * c.k; origin.y: dial.d * 0.39
-                        angle: c.now.getMinutes() * 6 * Math.min(1.04, c.at(0.28, 0.7))
-                        Behavior on angle { enabled: c.p >= 1; NumberAnimation { duration: 600; easing.type: Easing.OutBack } }
-                    }
+                    transform: [
+                        Rotation {
+                            origin.x: 6 * c.k; origin.y: dial.d * 0.39
+                            angle: c.now.getMinutes() * 6 * Math.min(1.04, c.at(0.28, 0.7))
+                            Behavior on angle { enabled: c.p >= 1; NumberAnimation { duration: 600; easing.type: Easing.OutBack } }
+                        },
+                        Rotation { origin.x: 6 * c.k; origin.y: dial.d * 0.39; angle: 720 * c.flyE }      // перелёт: два оборота
+                    ]
                 }
                 Rectangle {
                     anchors.centerIn: parent

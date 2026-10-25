@@ -31,12 +31,18 @@ Column {
         Repeater {
             model: mx.colon ? 7 : 35
             Rectangle {
+                id: dotR
                 required property int index
                 readonly property int row: Math.floor(index / mx.columns)
                 readonly property int col: index % mx.columns
                 readonly property bool on: mx.colon ? (row === 2 || row === 4)
                                                     : ((m.glyphs[mx.ch] ?? m.glyphs["0"])[row] >> (4 - col) & 1) === 1
                 width: m.dot; height: m.dot; radius: m.dot / 2
+                // перелёт: точки разлетаются облаком (у каждой своё направление и дальность) и собираются
+                readonly property real seed: Math.sin((index + 1) * 12.9898 + mx.appearAt * 78.233) * 43758.5453
+                readonly property real ang: (seed - Math.floor(seed)) * Math.PI * 2
+                readonly property real far: (1.2 + 2.6 * (((seed * 7.13) % 1 + 1) % 1)) * m.pitch * m.clock.env
+                transform: Translate { x: Math.cos(dotR.ang) * dotR.far; y: Math.sin(dotR.ang) * dotR.far }
                 color: on ? mx.lit : Qt.alpha(m.clock.cFg, 0.07)
                 scale: (on ? 1 : 0.5) * Math.min(1.15, m.clock.at(mx.appearAt + col * 0.02 + row * 0.012, 0.45))
                 Behavior on color { ColorAnimation { duration: 320 } }

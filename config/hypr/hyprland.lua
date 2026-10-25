@@ -38,8 +38,9 @@ hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.on("hyprland.start", function()
     hl.exec_cmd("qs -c glass -n")
     hl.exec_cmd("qs -c glow -n -d")
-    hl.exec_cmd("spotify")
-    hl.exec_cmd("zen-browser")
+    -- окна автозапуска — на рабочий стол 2, тихо: первый остаётся чистым, с часами («Одни часы»)
+    hl.exec_cmd("spotify", { workspace = "2 silent" })
+    hl.exec_cmd("zen-browser", { workspace = "2 silent" })
     hl.exec_cmd("nm-applet --indicator")
     hl.exec_cmd("awww-daemon")
     hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=Hyprland")
@@ -78,7 +79,7 @@ hl.config({
 
     decoration = {
         rounding = 20,
-        -- силу блюра в стиле «Стекло» оболочка подменяет сама (quickshell/glass/Blur.qml)
+        -- блюр в стиле «Стекло» и у прозрачного M3 оболочка подменяет сама (quickshell/glass/Blur.qml)
         blur = {
             enabled           = true,
             size              = 2,
@@ -250,5 +251,6 @@ hl.layer_rule({ name = "glass-settings", match = { namespace = "quickshell-setti
 hl.layer_rule({ name = "glass-launcher", match = { namespace = "quickshell-launcher" }, blur = true, ignore_alpha = 0.01 })
 hl.layer_rule({ name = "glass-scrim", match = { namespace = "quickshell-scrim" }, no_anim = true })
 hl.layer_rule({ name = "glow", match = { namespace = "quickshell-glow" }, no_anim = true })
+hl.layer_rule({ name = "glass-flight", match = { namespace = "quickshell-flight" }, no_anim = true })   -- перелёт часов при входе
 hl.layer_rule({ name = "selection", match = { namespace = "selection" }, no_anim = true })
 hl.layer_rule({ name = "rofi", match = { namespace = "rofi" }, blur = true, ignore_alpha = 0.3 })
