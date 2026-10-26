@@ -407,10 +407,12 @@ class Daemon:
             reader.cancel()
 
     async def _says_name(self, cfg, audio, words) -> bool:
-        """Проверка вызова: тот же кусочек без подсказки — имя (или похожее на него на один звук) есть?"""
+        """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)?"""
         plain = await self.whisper.transcribe(cfg, audio)
-        return bool(plain) and (wake(plain, words) is not None or after_wake(plain, words, before=False) is not None
-                                or near_name(plain, words) is not None)
+        ok = name_in(plain, words)
+        if not ok:
+            print(f"wake: без подсказки — «{plain}»", flush=True)
+        return ok
 
     async def _barge(self):
         """Перебили по имени: замолчать и бросить прошлый ответ."""
@@ -680,6 +682,20 @@ def after_wake(text: str, words, before: bool = True) -> str | None:
         if toks and wake(toks[0], learned) is not None:
             rest = text.split(None, 1)[1].lstrip(" ,.!?-—–…") if len(toks) > 1 else ""
     return rest
+
+
+def name_in(text: str, words) -> bool:
+    """Есть ли в тексте имя: целиком, выученным вариантом, одним звуком мимо («Аянам») или разбитым на слова
+    («А я нами», «Ая нами» — так Whisper пишет его без подсказки)."""
+    if not text:
+        return False
+    if after_wake(text, words, before=False) is not None or near_name(text, words) is not None:
+        return True
+    # склеиваем только целые соседние слова: кусок посреди слова ловил «Я на ми|нутку»
+    toks = [sound(t) for t in text.split()]
+    spans = {"".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 2, min(len(toks), i + 3) + 1)}
+    keys = [sound(w) for w in words if len(sound(w)) >= 5]
+    return any(sp == k or _one_off(sp, k) for sp in spans for k in keys)
 
 
 def near_name(text: str, words) -> str | None:

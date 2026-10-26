@@ -177,11 +177,11 @@ void main() {
     // (синий, голубой, фиолетовый, розовый по кругу), говорит она — сдвиг в тёплые
     float W = size.x;
     float hueShift = 0.34 * speak;
-    vec4 amp = v * vec4(20.0, 24.0, 16.0, 10.0);
+    vec4 amp = v * vec4(13.0, 15.0, 10.0, 6.0);                            // спокойнее: было 20/24/16/10 — дёргалось
     vec4 k = TAU / (W * vec4(0.95, 0.52, 0.29, 0.16));
     vec4 w = vec4(1.7, 2.6, 3.8, 5.6) * (1.0 + 0.3 * speak);
     vec4 ph = vec4(0.0, 1.9, 3.7, 5.3);
-    float base = sy + (3.0 + 15.0 * ve) * opened;
+    float base = sy + (3.0 + 9.0 * ve) * opened;
     vec3 strands = vec3(0.0);
     float lit = 0.0;
     for (int i = 0; i < 4; i++) {

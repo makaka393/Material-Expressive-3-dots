@@ -533,6 +533,23 @@ async def stream(spec):
         await asyncio.sleep(0)
 
 
+class NameHeardTest(unittest.TestCase):
+    """Проверка вызова без подсказки: имя бывает разбито на слова или с одним звуком мимо."""
+
+    def test_name_variants_accepted(self):
+        from glass_assistant.daemon import name_in
+        w = config.wake_words(config.DEFAULTS)
+        # 16:43 2026-10-26: настоящий вызов дважды отсекло — без подсказки Whisper пишет имя иначе
+        for t in ("Аянами.", "А я нами.", "Ая нами!", "Аянам", "Аянаме, громче", "аянами какая погода"):
+            self.assertTrue(name_in(t, w), t)
+
+    def test_other_speech_rejected(self):
+        from glass_assistant.daemon import name_in
+        w = config.wake_words(config.DEFAULTS)
+        for t in ("", "Вон стэп малифа саксесс", "Я на минутку отойду", "а мы на море", "Спасибо за просмотр"):
+            self.assertFalse(name_in(t, w), t)
+
+
 class WakeListenTest(unittest.IsolatedAsyncioTestCase):
     """Имя ловится по короткой паузе (0,7 с), а не после «паузы в конце фразы»; вопрос дослушивается."""
 

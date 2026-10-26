@@ -30,21 +30,22 @@ ShaderEffect {
                                  : st === "speaking" ? 0.2 + Math.min(1, level * 1.8) * 0.8
                                  : st === "thinking" || st === "transcribing" ? 0.35 : 0.12
     property real energy: 0.12
-    // нити по полосам: громкость × доля полосы (доля в среднем 0,25 — ×4); тоже быстрая атака, медленный спад
+    // нити по полосам: громкость × доля полосы (доля в среднем 0,25 — ×4)
     readonly property real loud: st === "listening" ? Math.min(1, level * 2.6) : st === "speaking" ? Math.min(1, level * 1.8) : 0
     property vector4d voice: Qt.vector4d(0, 0, 0, 0)
+    // Сглаживание по времени (τ, с), а не по кадрам. Атака была ~30 мс: каждый слог и каждая пачка спектра
+    // от службы рывком меняли размах — нити дёргались (2026-10-26). Теперь нарастают за ~0,15 с, спадают за ~0,4 с
+    function follow(cur, want, dt, up, down) { return cur + (want - cur) * (1 - Math.exp(-dt / (want > cur ? up : down))); }
     FrameAnimation {
         running: fx.visible
         onTriggered: {
-            fx.t += frameTime;
-            const k = fx.target > fx.energy ? 0.38 : 0.06;
-            fx.energy += (fx.target - fx.energy) * Math.min(1, k * frameTime * 60);
+            const dt = Math.min(0.1, frameTime);
+            fx.t += dt;
+            fx.energy = fx.follow(fx.energy, fx.target, dt, 0.16, 0.5);
             const b = fx.bands && fx.bands.length === 4 ? fx.bands : [0.25, 0.25, 0.25, 0.25];
             const cur = [fx.voice.x, fx.voice.y, fx.voice.z, fx.voice.w];
-            for (let i = 0; i < 4; i++) {
-                const want = Math.min(1, fx.loud * b[i] * 4);
-                cur[i] += (want - cur[i]) * Math.min(1, (want > cur[i] ? 0.45 : 0.07) * frameTime * 60);
-            }
+            for (let i = 0; i < 4; i++)
+                cur[i] = fx.follow(cur[i], Math.min(1, fx.loud * b[i] * 4), dt, 0.15, 0.42);
             fx.voice = Qt.vector4d(cur[0], cur[1], cur[2], cur[3]);
         }
     }
