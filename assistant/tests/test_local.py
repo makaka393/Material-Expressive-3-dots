@@ -347,6 +347,38 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["tool_choice"], "none")
         self.assertEqual(second["messages"][-1], {"role": "tool", "tool_call_id": "call_0", "content": "1. ЦБ — 81,5 рубля"})
 
+class ContextTest(BrainTest):
+    """Экран, буфер, история окон и привычки — справкой к вопросу (local._context)."""
+
+    async def test_screen_goes_as_image_history_keeps_note(self):
+        self.llama.replies = [[text("Ошибка: нет модуля numpy.")]]
+        with patch("glass_assistant.local.look.shot", AsyncMock(return_value=b"PNGDATA")):
+            reply = await self.ask("прочитай ошибку")
+        body = self.llama.bodies[0]
+        parts = body["messages"][-1]["content"]
+        self.assertEqual(parts[1]["image_url"]["url"], "data:image/png;base64,UE5HREFUQQ==")
+        self.assertEqual(body["tool_choice"], "none")                 # справка — ответ словами
+        self.assertEqual(reply.text, "Ошибка: нет модуля numpy.")
+        hist = self.brain.history[-1][0]["content"]
+        self.assertIsInstance(hist, str)                               # в истории картинки нет
+        self.assertIn("снимок экрана", hist)
+
+    async def test_clipboard_text_in_question(self):
+        self.llama.replies = [[text("Hello — это «привет».")]]
+        with patch("glass_assistant.local.look.clipboard", AsyncMock(return_value="Hello")):
+            await self.ask("переведи что я скопировал")
+        self.assertIn("[Буфер обмена: «Hello»]", self.llama.bodies[0]["messages"][-1]["content"])
+
+    async def test_vague_music_gets_habits_but_tools_stay(self):
+        # просьба сделать без вызова — переспрос с обязательным вызовом (второй запрос)
+        self.llama.replies = [[text("Включаю.")], [call(0, "nothing_fits", "{}", id="c1")]]
+        with patch("glass_assistant.local.profile.line", return_value="[Его привычки: слушает PHARAOH.]"):
+            await self.ask("включи что-нибудь из музыки")
+        body = self.llama.bodies[0]
+        self.assertIn("PHARAOH", body["messages"][-1]["content"])
+        self.assertNotEqual(body.get("tool_choice"), "none")
+
+
 class GateTest(unittest.TestCase):
     def run_gate(self, chunks):
         g = Gate()

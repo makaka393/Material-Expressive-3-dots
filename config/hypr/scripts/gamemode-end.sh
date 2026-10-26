@@ -2,7 +2,7 @@
 # Игровой режим: игра закрылась — ассистент просыпается (снята метка), возвращаем видеообои.
 # Зовут gamemode и game-watch.sh (см. gamemode-start.sh)
 run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-rm -f "$run/glass-game" "$run/mpvpaper.cmd"      # mpvpaper.cmd — от прежней версии
+rm -f "$run/glass-game" "$run/glass-game-pid" "$run/mpvpaper.cmd"      # mpvpaper.cmd — от прежней версии
 
 # видеообои — тем же путём, что после входа (changetheme.sh --restore), если обои — видео
 case "$(readlink -f "$HOME/.cache/matugen/wallpaper" 2>/dev/null)" in

@@ -87,6 +87,7 @@ Singleton {
     Timer { id: releasing; interval: 60; onTriggered: root.release() }
     function release() {
         Quickshell.execDetached(["rm", "-f", lockedFile]);
+        if (locked && !testing) Assistant.hello();             // утренняя сводка — после настоящего входа
         locked = false;
         preview = false;
         testing = false;

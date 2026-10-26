@@ -21,7 +21,9 @@ DIRS = [HOME / ".local/share/applications", Path("/usr/local/share/applications"
 # как называют вслух → что искать среди приложений (по началу слова: «телегу», «телеги»)
 ALIASES = {"телег": "telegram", "тг": "telegram", "стим": "steam", "спотик": "spotify", "музык": "spotify",
            "терминал": "kitty", "консол": "kitty", "проводник": "file manager", "файл": "file manager", "вк": "vk",
-           "ютуб": "youtube", "обс": "obs"}
+           "ютуб": "youtube", "обс": "obs",
+           # из журнала (2026-10-25): «открой приложение Cloud» открыло iframe.cloud, а он имел в виду Claude
+           "клод": "claude", "клауд": "claude", "cloud": "claude"}
 BROWSER = ("браузер", "browser", "интернет")
 SETTINGS = ("настройки", "настройки оболочки")
 LAT = str.maketrans({"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z",

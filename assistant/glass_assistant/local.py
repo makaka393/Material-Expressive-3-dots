@@ -5,6 +5,7 @@
 llama-server держит их в кэше, и каждый вопрос стоит только свои ~40 токенов.
 """
 import asyncio
+import base64
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from datetime import datetime
 
 import httpx2
 
-from . import config, feedback, games, intents, lessons, memory, tools
+from . import activity, config, feedback, games, intents, lessons, look, memory, profile, tools
 
 SYSTEM = """Ты — голосовой ассистент на компьютере пользователя (Arch Linux, Hyprland). Отвечай по-русски.
 - Просят что-то сделать — вызови инструмент. Не переспрашивай, если можно разумно догадаться.
@@ -123,8 +124,10 @@ class LocalServer:
 
     async def _start(self, exe, cfg, mode) -> bool:
         log = open(config.DATA / "logs/llama-server.log", "ab")
+        vision = cfg.get("local_mmproj") or ""
+        vision = ["--mmproj", vision, "--no-mmproj-offload"] if vision and os.path.exists(vision) else []
         self.proc = await asyncio.create_subprocess_exec(
-            exe, "-m", cfg["local_model"], "--host", "127.0.0.1", "--port", str(self.port),
+            exe, "-m", cfg["local_model"], *vision, "--host", "127.0.0.1", "--port", str(self.port),
             "-c", "8192", "-np", "1", "-fa", "auto", "--jinja", "--reasoning", "off", "--no-webui",
             *mode,
             stdout=log, stderr=log)
@@ -260,16 +263,21 @@ class LocalBrain:
         if fast:                                 # частая команда — без модели (и даже без её загрузки)
             return await self._fast(text, *fast, cfg, on_action)
         await self.server.ensure(cfg)
+        extra, image, ctx = await self._context(text)   # ctx — про экран, буфер, что делал: ответ словами по справке
         # спрошено голосом или нет — запрос тот же: указание «ответ озвучат» сбивает модель, и вместо
         # вызова инструмента она пишет «Устанавливаю громкость…»; ответы и так короткие, числа словами
         # делает озвучка (numbers.py)
         # похожие уроки — подсказкой в сообщении пользователя, а не в системном промпте: кэш llama-server цел
-        user = {"role": "user", "content": self.stamp(text) + hint(lessons.store.near(text))}
+        said = self.stamp(text) + hint(lessons.store.near(text)) + extra
+        user = {"role": "user", "content": said}
+        if image:                                # снимок — только в этот запрос; в историю — пометка, не картинка
+            user = {"role": "user", "content": [{"type": "text", "text": said}, {"type": "image_url", "image_url": {
+                "url": "data:image/png;base64," + base64.b64encode(image).decode()}}]}
         msgs = [{"role": "system", "content": system(cfg)}, *[m for turn in self.history for m in turn], user]
 
         english = config.lang(cfg) == "en"
         asked = intents._norm(text)
-        gate = Gate(english, hold=bool(ACTION.match(asked) or FRESH.search(asked)))
+        gate = Gate(english, hold=not ctx and bool(ACTION.match(asked) or FRESH.search(asked)))
         shown = []
 
         async def on_text(chunk):
@@ -278,7 +286,7 @@ class LocalBrain:
                 shown.append(out)
                 await on_delta(out)
 
-        content, calls = await self._complete(msgs, on_text)
+        content, calls = await self._complete(msgs, on_text, tool_choice="none" if ctx else None)
         if not REMEMBER_ASKED.search(asked):
             unasked = [c for c in calls if c["name"] in ("memory", "remember", "forget")]
             if unasked:
@@ -296,7 +304,7 @@ class LocalBrain:
         if rest:
             shown.append(rest)
             await on_delta(rest)
-        if not calls and (gate.claimed or not "".join(shown).strip()):
+        if not ctx and not calls and (gate.claimed or not "".join(shown).strip()):
             # пообещала, написала вызов текстом или промолчала — переспросить; «подходящего нет» — честно сказать
             _, calls = await self._complete(msgs, None, tool_choice="required", extra=[NOTHING])
             if not REMEMBER_ASKED.search(asked):
@@ -333,6 +341,8 @@ class LocalBrain:
             results = [r[:1500] for r in results]      # в историю — покороче: кэш и следующие вопросы
 
         reply_text = "".join(shown)
+        if image:
+            user = {"role": "user", "content": said + "\n[К вопросу был снимок экрана.]"}
         turn = [user, {"role": "assistant", "content": "".join(shown) or None,
                        **({"tool_calls": [{"id": c["id"], "type": "function",
                                            "function": {"name": c["name"], "arguments": c["arguments"]}}
@@ -341,6 +351,31 @@ class LocalBrain:
         self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
         self.last = time.monotonic()
         return Reply(reply_text, actions)
+
+    async def _context(self, text) -> tuple:
+        """Справка к вопросу: снимок экрана (look), буфер обмена, история окон, привычки к «включи что-нибудь».
+        → (строки к сообщению, PNG или None, отвечать ли только словами). Не вышло — так и пишем: модель скажет
+        честно, а не придумает."""
+        extra, image = "", None
+        kind = look.asks(text)
+        if kind:
+            try:
+                image = await look.shot(kind)
+            except Exception as e:
+                print("экран:", repr(e), flush=True)
+                extra += "\n[Снимок экрана не получился — скажи, что не видишь экран.]"
+        if look.clip_asks(text):
+            clip = await look.clipboard()
+            extra += f"\n[Буфер обмена: «{clip}»]" if clip else "\n[Буфер обмена пуст.]"
+        if activity.asks(text):
+            a, b = activity.when(text)
+            s = activity.summary(activity.store.rows(a.timestamp(), b.timestamp(), live=True))
+            extra += f"\n[История окон с {a:%d.%m %H:%M} до {b:%H:%M}: {s or 'ничего не записано'}]"
+        if not extra and not image and profile.VAGUE_MUSIC.search(text.lower()):
+            habits = profile.line()
+            if habits:
+                return "\n" + habits, None, False   # музыку включает инструмент, привычки — только подсказка
+        return extra, image, bool(extra or image)
 
     async def _retry(self, msgs, calls, results, shown, on_delta, on_action):
         """Второй проход после ошибки инструмента: модель видит ошибки и может вызвать иначе или сказать, почему

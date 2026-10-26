@@ -42,7 +42,7 @@ PanelWindow {
         if (opening.running) { opening.stop(); return; }
         if (!open || locking) return;
         const need = byIdle && Config.aodLock >= 0 && Date.now() - shownAt >= Config.aodLock * 1000;
-        if (!need) { open = false; ClockFlight.disarm(); return; }       // без замка снимок не нужен
+        if (!need) { open = false; ClockFlight.disarm(); Assistant.hello(); return; }   // без замка снимок не нужен
         locking = true;
         Locker.lock(true);        // экран блокировки «проснётся» из AOD
         lockDelay.restart();

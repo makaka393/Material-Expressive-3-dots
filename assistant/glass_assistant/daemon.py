@@ -7,6 +7,7 @@
   {"cmd": "ask", "text": "...", "speak": false, "to": "claude"}   вопрос текстом (лаунчер); to — сразу в Claude
   {"cmd": "listen", "to": "claude"}              выслушать вопрос голосом и ответить голосом; второй раз — стоп
   {"cmd": "warm"} | {"cmd": "unload"}            загрузить локальную модель заранее | выгрузить
+  {"cmd": "hello"}                               снял замок / вернулся с AOD — утренняя сводка (раз за утро)
   {"cmd": "aod", "on": true}                     оболочка в AOD (отошли от компьютера) — слушать дальним микрофоном
                                                  и выгрузить локальную модель: видеопамять нужна окну AOD
 Игровой режим (games.py) — не командой, а по метке $XDG_RUNTIME_DIR/glass-game: её ставит оболочка.
@@ -35,12 +36,13 @@ import os
 import re
 import signal
 import time
+from datetime import datetime
 
 
 import httpx2
 import numpy as np
 
-from . import chime, config, feedback, games, lessons
+from . import activity, chime, config, feedback, games, housekeeping, lessons, morning
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import route, sound, wake
@@ -276,6 +278,23 @@ class Daemon:
             if voice and (cfg.get("follow_up") and depth < FOLLOW_MAX or power.pending() or feedback.store.pending()):
                 # диалог: слушаем ответ без слова-активатора; начали с Claude — с ним и продолжаем
                 await self.listen(cfg, to="claude" if backend == "claude" else None, depth=depth + 1)
+
+    async def morning_hello(self):
+        """Первый вход за утро — коротко голосом и в острове (morning.py). Не во время игры и разговора."""
+        cfg = config.load()
+        if games.playing or self.busy() or not cfg.get("enabled", True) or not cfg.get("morning", True):
+            return
+        try:
+            text = await morning.store.text(datetime.now(), timers.SCHED.items if timers.SCHED else [],
+                                            morning.user_name(cfg))
+        except Exception as e:
+            print("утро:", repr(e), flush=True)
+            return
+        if not text:
+            return
+        print("утро:", text, flush=True)
+        await base.qs("island", "toast", "wb_twilight", "Доброе утро", text)
+        await self.voice.say(text, cfg)
 
     async def announce(self, text, kind):
         """Напоминание или будильник: тост в острове, звук, голос."""
@@ -557,7 +576,14 @@ class Daemon:
 
     # ── обслуживание: выгрузить простаивающие модели
     async def reaper(self):
+        tidy = float("-inf")                                 # первая уборка — сразу при старте
         while True:
+            if time.monotonic() - tidy > 6 * 3600:           # журнал и истории — 30 дней, логи — до 3 МБ
+                tidy = time.monotonic()
+                try:
+                    await asyncio.to_thread(housekeeping.run)
+                except Exception as e:
+                    print("уборка:", repr(e), flush=True)
             await asyncio.sleep(30)
             cfg = config.load()
             try:
@@ -615,6 +641,8 @@ class Daemon:
             self.aod = on
         elif cmd == "unload":
             await self.local.unload()
+        elif cmd == "hello":                                     # снял замок / вернулся с AOD — утренняя сводка
+            asyncio.create_task(self.morning_hello())
         elif cmd == "stop":
             self.voice.stop()
             if self.busy():
@@ -646,6 +674,7 @@ class Daemon:
         tasks = [asyncio.create_task(self.reaper()), asyncio.create_task(self.wake_loop()),
                  asyncio.create_task(self.game_watch()),
                  asyncio.create_task(timers.SCHED.run()),
+                 asyncio.create_task(activity.watch_windows()), asyncio.create_task(activity.watch_music()),
                  asyncio.create_task(self.voice.ready(config.load()))]       # голос — заранее, не при первом ответе
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):

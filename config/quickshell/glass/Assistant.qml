@@ -158,6 +158,8 @@ Singleton {
     function listenClaude() { if (off()) return; voice = true; if (!busy) { heard = ""; answer = ""; error = ""; fresh(); } send({ cmd: "listen", to: "claude" }); }
     // локальная модель грузится ~2 с — начинаем, как только ясно, что сейчас спросят (режим «?» лаунчера)
     function warm() { if (sock.connected) send({ cmd: "warm" }); }
+    // снял замок или вернулся с AOD — служба сама решит, пора ли утренней сводки (раз за утро)
+    function hello() { if (sock.connected && acfg.enabled) send({ cmd: "hello" }); }
     function unload() { if (sock.connected) send({ cmd: "unload" }); }
     function stop() { send({ cmd: "stop" }); linger.stop(); }
     function say(text) { send({ cmd: "say", text: text }); }
