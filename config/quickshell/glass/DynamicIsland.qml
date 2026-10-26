@@ -27,16 +27,18 @@ Island {
     readonly property bool toastImage: Activity.image !== ""
 
     strong: mode !== "compact" || toast || notif || assist
-    // Вега — как новая Siri: сверху остаётся обычный остров (часы, трек), снизу раскрывается линза Liquid Glass
-    // (LiquidLens), на стыке — свет. Сначала снимок экрана (его преломляет линза), через 60 мс — раскрытие
+    // Аянами — как новая Siri: сверху остаётся обычный остров (часы, трек), снизу он раскрывается, на стыке —
+    // свет (LiquidLens без преломления: под светом блюр и прозрачность темы, как у остального острова)
     property var shotView: null            // ScreencopyView экрана (Bar.qml)
     property var shotTex: null
     property vector2d screenSize: Qt.vector2d(1, 1)
     property bool lens: false
-    // без эффектов (Config.vegaFx выкл.) — остров просто раскрывается карточкой с текстом
+    // без эффектов (Config.vegaFx выкл.) — остров просто раскрывается карточкой с текстом. С эффектами —
+    // свет на стыке и текст по буквам, а под ними сам остров с блюром темы, без линзы Liquid Glass (снимок
+    // экрана для преломления не нужен)
     readonly property bool plain: !Config.vegaFx
     function openLens() {
-        if (assist) { if (shotView && !plain) shotView.captureFrame(); lensTimer.restart(); }
+        if (assist) lensTimer.restart();
         else { lensTimer.stop(); lens = false; }
     }
     onAssistChanged: openLens()
@@ -44,11 +46,12 @@ Island {
     Timer { id: lensTimer; interval: 60; onTriggered: root.lens = root.assist }
     cardRadius: lens ? 46 : Theme.radiusCard
     targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
-               : mode === "media" || mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
+               : mode === "media" ? Math.max(500, compact.implicitWidth + 30)
+               : mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
                : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30) : compact.implicitWidth + 30
     targetHeight: lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
                 : lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
-                : mode === "media" ? 184 : mode === "weather" ? 196 : mode === "calendar" ? 328 : Theme.barHeight
+                : mode === "media" ? 226 : mode === "weather" ? 196 : mode === "calendar" ? 328 : Theme.barHeight
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
 
@@ -242,7 +245,8 @@ Island {
         seam: Theme.barHeight
         origin: Qt.vector2d(root.x, root.y)
         screen: root.screenSize
-        shot: root.shotTex
+        shot: null
+        glassy: 0
         tint: Theme.frost
         visible: !root.plain && (root.lens || open > 0.01)
         // что говоришь ты и что отвечает она — по буквам, как строки песни
@@ -292,6 +296,7 @@ Island {
                 text: Assistant.state === "listening" && Assistant.live !== "" ? Assistant.live : Assistant.heard
                 size: 15; weight: 500; color: Theme.fgVariant
                 wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideLeft
+                topPadding: 0; bottomPadding: 0             // многострочный: без оптической центровки (цикл привязок)
             }
             Label {
                 width: parent.width
@@ -299,6 +304,7 @@ Island {
                 text: plainCard.reply
                 size: 17; weight: 600; color: Theme.fg
                 wrapMode: Text.WordWrap; maximumLineCount: 5
+                topPadding: 0; bottomPadding: 0
             }
         }
         MouseArea {

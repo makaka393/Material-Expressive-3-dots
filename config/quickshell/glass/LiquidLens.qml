@@ -17,6 +17,7 @@ ShaderEffect {
     property vector2d screen: Qt.vector2d(1, 1)
     property var shot: null              // ShaderEffectSource снимка экрана (Bar.qml)
     property color tint: Theme.frost
+    property real glassy: 1              // 0 — без преломления: под светом сам остров (блюр темы)
 
     fragmentShader: "shaders/vega.frag.qsb"
     property vector2d size: Qt.vector2d(width, height)

@@ -24,6 +24,8 @@ Item {
         anchors.fill: parent
         radius: root.radius
         strong: root.strong
+        // раскрыт — верх плотнее, низ — прозрачность темы (GlassSurface.depth)
+        depth: Math.max(0, Math.min(1, (root.height - Theme.barHeight) / 120))
     }
 
     Item {

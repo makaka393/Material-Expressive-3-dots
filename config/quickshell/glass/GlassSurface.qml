@@ -10,8 +10,13 @@ Item {
     property bool strong: false            // плотнее (раскрытые карточки и окна)
     property real sheenEnd: 0.45           // где кончается блик (доля высоты)
     property color tint: "transparent"     // оттенок стекла (виджеты — в цвет своего контейнера темы)
+    // 0…1 — насколько раскрыт остров: сверху поверхность плотнее и темнее (там обложка и текст), книзу
+    // плавно сходит к прозрачности темы — сквозь низ виден блюр под островом (как Dynamic Island iOS 26).
+    // Сплошная тема (100%) — ровная заливка
+    property real depth: 0
 
     Rectangle {
+        id: base
         anchors.fill: parent
         radius: g.radius
         color: g.tint.a > 0 && !Theme.m3 ? Qt.alpha(Qt.tint(Theme.frost, Qt.alpha(g.tint, 0.5)), (g.strong ? Theme.glassStrong : Theme.glass).a)
@@ -19,6 +24,18 @@ Item {
         border.width: 1
         border.color: Theme.glassBorder
         Behavior on color { ColorAnimation { duration: 350 } }
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: g.radius
+        visible: g.depth > 0.01 && base.color.a < 0.995
+        readonly property real d: Math.min(1, g.depth) * 0.72
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.alpha(Theme.surfaceLowest, shade.d) }
+            GradientStop { position: 0.42; color: Qt.alpha(Theme.surfaceLowest, shade.d * 0.78) }
+            GradientStop { position: 1.0; color: Qt.alpha(Theme.surfaceLowest, 0) }
+        }
+        id: shade
     }
     // блик сверху и тень у нижнего края
     Rectangle {
