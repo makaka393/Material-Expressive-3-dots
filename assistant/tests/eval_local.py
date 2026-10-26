@@ -42,7 +42,7 @@ CASES = [
     ("верни предыдущую песню", [("media", lambda c: arg(c, "action") == "previous")]),
     ("перемотай на 30 секунд вперёд", [("media", lambda c: arg(c, "action") == "seek_forward" and arg(c, "seconds") == 30)]),
     ("продолжи музыку", [("media", lambda c: arg(c, "action") in ("play", "toggle"))]),
-    ("включи музыку", [("media", lambda c: arg(c, "action") in ("play", "toggle"))]),
+    ("включи музыку", [("media", lambda c: arg(c, "action") == "favorites")]),
     ("выключи музыку", [("media", lambda c: arg(c, "action") in ("pause", "toggle"))]),
     ("сделай громче", [("volume", lambda c: n(arg(c, "change")) > 0)]),
     ("громкость на 30", [("volume", lambda c: arg(c, "level") == 30)]),

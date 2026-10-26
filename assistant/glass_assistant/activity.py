@@ -21,15 +21,19 @@ TITLE_MAX = 120
 class Activity:
     def __init__(self, path):
         self.path = Path(path)
-        self.cur = None             # (приложение, заголовок, с какого времени)
+        self.cur = None             # (приложение, заголовок, с какого времени, ссылка)
 
-    def switch(self, app: str, title: str, t: float | None = None):
+    def switch(self, app: str, title: str, t: float | None = None, url: str = ""):
+        """url — у музыки ссылка на трек (по ней «включи музыку» включает любимое, media.favorites)."""
         t = time.time() if t is None else t
         if self.cur and (self.cur[0], self.cur[1]) == (app, title):
             return
         if self.cur and t - self.cur[2] >= MIN_SESSION:
-            self._write({"t0": int(self.cur[2]), "t1": int(t), "app": self.cur[0], "title": self.cur[1][:TITLE_MAX]})
-        self.cur = (app, title, t) if app else None
+            row = {"t0": int(self.cur[2]), "t1": int(t), "app": self.cur[0], "title": self.cur[1][:TITLE_MAX]}
+            if self.cur[3]:
+                row["url"] = self.cur[3]
+            self._write(row)
+        self.cur = (app, title, t, url) if app else None
 
     def _write(self, row):
         try:
@@ -54,7 +58,7 @@ class Activity:
             pass
         if live and self.cur and self.cur[2] < until:
             out.append({"t0": int(self.cur[2]), "t1": int(min(until, time.time())), "app": self.cur[0],
-                        "title": self.cur[1][:TITLE_MAX]})
+                        "title": self.cur[1][:TITLE_MAX], **({"url": self.cur[3]} if self.cur[3] else {})})
         return out
 
 
@@ -153,13 +157,12 @@ async def watch_music():
     while True:
         try:
             proc = await asyncio.create_subprocess_exec(
-                "playerctl", "--follow", "metadata", "--format", "{{status}}\t{{artist}}\t{{title}}",
+                "playerctl", "--follow", "metadata", "--format", "{{status}}\t{{artist}}\t{{title}}\t{{xesam:url}}",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             while line := await proc.stdout.readline():
-                status, _, rest = line.decode(errors="replace").rstrip("\n").partition("\t")
-                artist, _, title = rest.partition("\t")
+                status, artist, title, url = (line.decode(errors="replace").rstrip("\n").split("\t") + ["", "", ""])[:4]
                 if status == "Playing" and artist:
-                    music.switch(artist, title)
+                    music.switch(artist, title, url=url)
                 else:
                     music.switch("", "")
             await proc.wait()

@@ -14,7 +14,7 @@ CASES = {
     "яркость на максимум": ("brightness", {"level": 100}), "яркость 40": ("brightness", {"level": 40}),
     "пауза": ("media", {"action": "pause"}), "поставь на паузу": ("media", {"action": "pause"}),
     "выключи музыку": ("media", {"action": "pause"}), "продолжи музыку": ("media", {"action": "play"}),
-    "включи музыку": ("media", {"action": "play"}), "Следующий трек.": ("media", {"action": "next"}),
+    "включи музыку": ("media", {"action": "favorites"}), "Следующий трек.": ("media", {"action": "next"}),
     "скип": ("media", {"action": "next"}), "включи другую песню": ("media", {"action": "next"}),
     "предыдущий трек": ("media", {"action": "previous"}), "верни предыдущую песню": ("media", {"action": "previous"}),
     "какая погода": ("system_info", {"kind": "weather"}), "Какая сегодня погода?": ("system_info", {"kind": "weather"}),

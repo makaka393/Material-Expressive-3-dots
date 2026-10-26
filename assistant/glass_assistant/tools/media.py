@@ -2,13 +2,15 @@
 import asyncio
 import json
 import os
+import random
 import re
 import time
+from collections import defaultdict
 from urllib.parse import quote
 
 import httpx2
 
-from .. import config
+from .. import activity, config
 from . import base, register
 from .base import Result, Tool
 
@@ -18,8 +20,43 @@ SIMPLE = {"play": ("play", "Играет"), "pause": ("pause", "Пауза"), "t
           "next": ("next", "Следующий трек"), "previous": ("previous", "Предыдущий трек")}
 
 
+TRACK = re.compile(r"open\.spotify\.com/track/(\w+)")
+FAV_MIN = 60            # с — меньше за 30 дней (послушал и скипнул) — не любимое
+FAV_TOP = 25
+
+
+def favorite_tracks(rows: list) -> list:
+    """Любимое — треки Spotify, которые он дольше всего слушал (история музыки, activity.music): [{uri, name, sec}]."""
+    sec, name = defaultdict(float), {}
+    for r in rows:
+        m = TRACK.search(r.get("url") or "")
+        if m:
+            uri = "spotify:track:" + m.group(1)
+            sec[uri] += r["t1"] - r["t0"]
+            name[uri] = f"{r['app']} — {r['title']}" if r.get("title") else r["app"]
+    top = sorted((u for u in sec if sec[u] >= FAV_MIN), key=sec.get, reverse=True)[:FAV_TOP]
+    return [{"uri": u, "name": name[u], "sec": sec[u]} for u in top]
+
+
+async def favorites():
+    """«Включи музыку» — случайный трек из любимого (чем дольше слушал, тем вероятнее); дальше Spotify сам продолжит
+    похожим. Свои плейлисты и «Любимые треки» через MPRIS Spotify не открывает, а Web API без входа их не видит.
+    Истории ещё нет — просто продолжить то, что на паузе."""
+    now = time.time()
+    tracks = favorite_tracks(activity.music.rows(now - 30 * 86400, now))
+    if not tracks:
+        return await media({"action": "play"})
+    pick = random.choices(tracks, weights=[t["sec"] for t in tracks], k=1)[0]
+    if not await _spotify_running():
+        return Result(False, "Spotify не запустился", "Spotify не запустился.")
+    await base.sh("playerctl", "-p", "spotify", "open", pick["uri"])
+    return Result(True, f"Включаю любимое: {pick['name']}")
+
+
 async def media(args):
     action, secs = args.get("action"), int(args.get("seconds") or 10)
+    if action == "favorites":
+        return await favorites()
     if action == "seek_forward":
         argv, show = ("position", f"{secs}+"), f"Вперёд на {secs} с"
     elif action == "seek_back":
@@ -39,9 +76,11 @@ async def media(args):
 
 register(Tool(
     "media",
-    "Управление тем, что уже играет: пауза, продолжить («включи музыку» без названия — play), "
-    "следующий/предыдущий трек («следующую», «скип», «другую песню» — next), перемотка",
-    {"action": {"type": "string", "enum": ["play", "pause", "toggle", "next", "previous", "seek_forward", "seek_back"]},
+    "Плеер: «включи музыку», «включи что-нибудь», «любимое» без названия — favorites (из того, что он чаще слушает); "
+    "продолжить с паузы («продолжи», «играй») — play; пауза; следующий/предыдущий трек («следующую», «скип», "
+    "«другую песню» — next), перемотка",
+    {"action": {"type": "string", "enum": ["favorites", "play", "pause", "toggle", "next", "previous", "seek_forward",
+                                           "seek_back"]},
      "seconds": {"type": "integer", "description": "для перемотки"}},
     ["action"], media))
 

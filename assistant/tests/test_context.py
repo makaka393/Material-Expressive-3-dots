@@ -201,3 +201,47 @@ class HelloTest(unittest.IsolatedAsyncioTestCase):
             await self.d.morning_hello()
         text.assert_not_awaited()
         self.d.voice.say.assert_not_awaited()
+
+
+class FavoritesTest(unittest.IsolatedAsyncioTestCase):
+    def rows(self):
+        t = 1_000_000
+        u = lambda i: f"https://open.spotify.com/track/ID{i}"
+        return [{"t0": t, "t1": t + 900, "app": "PHARAOH", "title": "Фруктовый", "url": u(1)},
+                {"t0": t, "t1": t + 600, "app": "PHARAOH", "title": "Фруктовый", "url": u(1)},
+                {"t0": t, "t1": t + 200, "app": "Illumate", "title": "Шаткость", "url": u(2)},
+                {"t0": t, "t1": t + 20, "app": "Кто-то", "title": "Скипнул", "url": u(3)},           # меньше минуты
+                {"t0": t, "t1": t + 900, "app": "Подкаст", "title": "Выпуск", "url": "https://example.com/x"}]
+
+    def test_candidates_by_listen_time(self):
+        from glass_assistant.tools import media
+        c = media.favorite_tracks(self.rows())
+        self.assertEqual([x["uri"] for x in c], ["spotify:track:ID1", "spotify:track:ID2"])
+        self.assertEqual(c[0]["name"], "PHARAOH — Фруктовый")
+
+    async def test_play_favorite_opens_track(self):
+        from glass_assistant.tools import media
+        sh = AsyncMock(return_value="")
+        with patch.object(media.activity.music, "rows", return_value=self.rows()), \
+             patch.object(media, "_spotify_running", AsyncMock(return_value=True)), \
+             patch("glass_assistant.tools.base.sh", sh), patch.object(media.random, "choices", lambda c, weights, k: [c[0]]):
+            r = await media.media({"action": "favorites"})
+        sh.assert_awaited_with("playerctl", "-p", "spotify", "open", "spotify:track:ID1")
+        self.assertTrue(r.ok)
+        self.assertIn("PHARAOH", r.show)
+
+    async def test_no_history_resumes(self):
+        from glass_assistant.tools import media
+        sh = AsyncMock(return_value="")
+        with patch.object(media.activity.music, "rows", return_value=[]), patch("glass_assistant.tools.base.sh", sh):
+            r = await media.media({"action": "favorites"})
+        sh.assert_awaited_with("playerctl", "play")
+        self.assertTrue(r.ok)
+
+    def test_intents(self):
+        from glass_assistant.intents import match
+        for q in ("включи музыку", "вруби музыку", "поставь мне музыку", "включи любимое"):
+            m = match(q)
+            self.assertEqual((m[0], m[1]) if m else None, ("media", {"action": "favorites"}), q)
+        for q in ("продолжи музыку", "продолжи", "играй"):
+            self.assertEqual(match(q)[1], {"action": "play"}, q)
