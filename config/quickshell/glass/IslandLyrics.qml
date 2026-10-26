@@ -54,7 +54,9 @@ Item {
             if (Assistant.state === "idle" && hers.count === 0 && Assistant.answer !== "" && root.active)
                 root.busy(hers.addSentence(Assistant.answer, 0, Assistant.answer.length * 35) + 1200);
         }
+        // пока говоришь — только дописывается; распознала целиком — один раз поправить (LyricLines.settle)
         function onLiveChanged() { root.busy(mine.setText(Assistant.live) + 1200); }
+        function onHeardChanged() { if (Assistant.heard !== "") root.busy(mine.settle(Assistant.heard) + 1200); }
         function onSentence(text, at, dur) { root.busy(hers.addSentence(text, at * 1000, dur * 1000) + 1200); }
     }
 }

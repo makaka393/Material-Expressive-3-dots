@@ -36,20 +36,24 @@ Item {
         return x.slice(i + 1) === y.slice(i + 1) || x.slice(i + 1) === y.slice(i) || x.slice(i) === y.slice(i + 1);
     }
 
-    // Живой текст. Каждый черновик Whisper чуть другой (пунктуация, «ещё»/«еще», слово уточнилось), а в конце
-    // приходит итоговая фраза уже без имени. Раньше на первом несовпадении все слова после него стирались и
-    // выплывали заново — фраза «прописывалась» по нескольку раз. Теперь показанное не анимируется повторно:
-    // пропало имя в начале — убираем его, слово поменялось — меняем текст на месте, выплывают только новые слова
+    // Живой текст — только дописывается. Каждый черновик Whisper чуть другой (пунктуация, «ещё»/«еще», слово
+    // уточнилось), а в конце приходит итоговая фраза без имени. Что уже показано — не меняется никогда (пусть
+    // и с ошибками: видно, как сказал, а не как Whisper передумал); из черновика берутся только слова после
+    // последнего показанного
     function setText(text) {
         const ws = text.split(/\s+/).filter(w => w.length > 0);
-        if (ws.length > 0 && words.count > 0 && !same(words.get(0).text, ws[0])) {
-            for (let j = 1; j <= Math.min(3, words.count - 1); j++)
-                if (same(words.get(j).text, ws[0])) { words.remove(0, j); break; }
+        if (ws.length === 0) return 0;
+        let from = 0;
+        if (words.count > 0) {
+            // где в черновике последнее показанное слово: рядом с тем же номером (имя в начале могло пропасть,
+            // слово могло разбиться или склеиться); не нашли — по счёту слов
+            const n = words.count, last = words.get(n - 1).text;
+            from = Math.min(ws.length, n);
+            for (const d of [0, -1, 1, -2, 2, -3]) {
+                const at = n - 1 + d;
+                if (at >= 0 && at < ws.length && same(ws[at], last)) { from = at + 1; break; }
+            }
         }
-        const k = Math.min(words.count, ws.length);
-        for (let i = 0; i < k; i++)
-            if (words.get(i).text !== ws[i]) words.setProperty(i, "text", ws[i]);
-        if (words.count > ws.length) words.remove(ws.length, words.count - ws.length);
         let t = now;
         if (words.count > 0) {
             const last = words.get(words.count - 1);
@@ -57,12 +61,27 @@ Item {
         }
         // черновик и так приходит позже речи — буквы не должны отставать ещё больше: 30 мс на букву,
         // отстали больше чем на 0,6 с — 14 мс (было 62 и 28 после 1,4 с — текст «пролагивал»)
-        for (let i = k; i < ws.length; i++) {
+        for (let i = from; i < ws.length; i++) {
             const step = t - now > 600 ? 14 : 30;
             words.append({ text: ws[i], born: t, appear: step, start: t + 120, dur: ws[i].length * step });
             t += ws[i].length * step + 50;
         }
         return t - now + fadeMs;                        // сколько ещё идёт анимация (IslandLyrics.busy)
+    }
+
+    // Итоговая фраза (вопрос распознан целиком) — один раз поправить показанное на месте, без новой анимации:
+    // пропало имя в начале — убрать, слово уточнилось — заменить, лишнее — убрать, недостающее — дописать
+    function settle(text) {
+        const ws = text.split(/\s+/).filter(w => w.length > 0);
+        if (ws.length === 0 || words.count === 0) return 0;
+        if (!same(words.get(0).text, ws[0]))
+            for (let j = 1; j <= Math.min(3, words.count - 1); j++)
+                if (same(words.get(j).text, ws[0])) { words.remove(0, j); break; }
+        const k = Math.min(words.count, ws.length);
+        for (let i = 0; i < k; i++)
+            if (words.get(i).text !== ws[i]) words.setProperty(i, "text", ws[i]);
+        if (words.count > ws.length) words.remove(ws.length, words.count - ws.length);
+        return setText(text);
     }
 
     // её фраза: появляется сразу тусклой, а буквы загораются в такт голосу — время фразы делится между
