@@ -42,11 +42,14 @@ Item {
             const last = words.get(words.count - 1);
             t = Math.max(now, last.born + last.text.length * last.appear);
         }
+        // черновик и так приходит позже речи — буквы не должны отставать ещё больше: 30 мс на букву,
+        // отстали больше чем на 0,6 с — 14 мс (было 62 и 28 после 1,4 с — текст «пролагивал»)
         for (let i = k; i < ws.length; i++) {
-            const step = t - now > 1400 ? 28 : 62;       // отстали от речи — догоняем быстрее
-            words.append({ text: ws[i], born: t, appear: step, start: t + 180, dur: ws[i].length * step });
-            t += ws[i].length * step + 90;
+            const step = t - now > 600 ? 14 : 30;
+            words.append({ text: ws[i], born: t, appear: step, start: t + 120, dur: ws[i].length * step });
+            t += ws[i].length * step + 50;
         }
+        return t - now + fadeMs;                        // сколько ещё идёт анимация (IslandLyrics.busy)
     }
 
     // её фраза: появляется сразу тусклой, а буквы загораются в такт голосу — время фразы делится между
@@ -61,7 +64,10 @@ Item {
             t += d;
             born += w.length * 16;
         }
+        return t - now + litMs;
     }
+    readonly property int fadeMs: 280                // мс — буква выплывает
+    readonly property int litMs: 340                 // мс — буква загорается
 
     function ease(x) { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }
 
@@ -106,8 +112,8 @@ Item {
                     model: word.text.length
                     Text {
                         required property int index
-                        readonly property real a: lines.ease((lines.now - word.born - index * word.appear) / 560)
-                        readonly property real p: lines.ease((lines.now - word.start - word.dur * index / Math.max(1, word.text.length)) / 460)
+                        readonly property real a: lines.ease((lines.now - word.born - index * word.appear) / lines.fadeMs)
+                        readonly property real p: lines.ease((lines.now - word.start - word.dur * index / Math.max(1, word.text.length)) / lines.litMs)
                         text: word.text.charAt(index)
                         height: lines.lineH
                         verticalAlignment: Text.AlignVCenter
@@ -117,7 +123,7 @@ Item {
                         color: Qt.rgba(lines.tint.r, lines.tint.g, lines.tint.b, 0.42 + 0.58 * p)
                         opacity: a
                         scale: 0.94 + 0.06 * a
-                        transform: Translate { y: (1 - lines.a2(a)) * 9 - 2.4 * 4 * lines.p2(p) }
+                        transform: Translate { y: (1 - lines.a2(a)) * 6 - 1.6 * 4 * lines.p2(p) }
                     }
                 }
             }

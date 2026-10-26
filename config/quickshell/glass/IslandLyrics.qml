@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Текст в линзе ассистента. Пока слушает — твои слова: выплывают по буквам и загораются, видны две строки,
 // третья выталкивает первую. Отвечает — твоё растворяется, её фразы зажигаются буква за буквой в такт голосу
@@ -12,22 +11,19 @@ Item {
     readonly property int rows: answering ? Math.max(2, Math.min(4, hers.lineCount)) : 2
     implicitHeight: rows * hers.lineH
 
-    FrameAnimation { running: root.visible; onTriggered: root.now += frameTime * 1000 }
+    // часы букв идут, только пока что-то движется (буквы проявляются, строки едут): раньше каждый кадр, пока
+    // остров открыт, пересчитывались все буквы — текст подтормаживал
+    property real busyUntil: 0
+    function busy(ms) { busyUntil = Math.max(busyUntil, now + ms); }
+    FrameAnimation { running: root.visible && root.now < root.busyUntil; onTriggered: root.now += Math.min(100, frameTime * 1000) }
 
     opacity: active ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
     onActiveChanged: if (!active) clearLater.restart()
     Timer { id: clearLater; interval: 400; onTriggered: if (!root.active) { mine.clear(); hers.clear(); } }
 
-    // буквы читаются и на светлом преломлённом экране — мягкая тень под текстом
-    layer.enabled: true
-    layer.effect: MultiEffect {
-        shadowEnabled: true
-        shadowColor: "black"
-        shadowOpacity: 0.85
-        shadowBlur: 0.7
-        shadowVerticalOffset: 1
-    }
+    // тени под буквами нет: под текстом теперь остров с блюром и затемнением под светом, а не преломлённый
+    // экран, — а слой с тенью перерисовывался каждый кадр
 
     LyricLines {
         id: mine
@@ -56,9 +52,9 @@ Item {
             if (Assistant.state === "listening") { hers.clear(); mine.clear(); }      // новый вопрос
             // ответ без голоса (озвучка выключена) — показать целиком, мягкой волной
             if (Assistant.state === "idle" && hers.count === 0 && Assistant.answer !== "" && root.active)
-                hers.addSentence(Assistant.answer, 0, Assistant.answer.length * 35);
+                root.busy(hers.addSentence(Assistant.answer, 0, Assistant.answer.length * 35) + 1200);
         }
-        function onLiveChanged() { mine.setText(Assistant.live); }
-        function onSentence(text, at, dur) { hers.addSentence(text, at * 1000, dur * 1000); }
+        function onLiveChanged() { root.busy(mine.setText(Assistant.live) + 1200); }
+        function onSentence(text, at, dur) { root.busy(hers.addSentence(text, at * 1000, dur * 1000) + 1200); }
     }
 }
