@@ -405,7 +405,7 @@ class Daemon:
                     continue
                 if self._echo(words, barge=False):
                     continue
-                if not await self._says_name(cfg, np.concatenate(chunk), words):
+                if not await self._says_name(cfg, np.concatenate(chunk), words, peak, source):
                     # с подсказкой Whisper дописывает имя к шуму и песням («Аянам, вон сты малифа…»):
                     # без подсказки имени там нет — не звали
                     print(f"wake: «{text}» только с подсказкой — не звали (громкость {peak:.0f})", flush=True)
@@ -425,13 +425,17 @@ class Daemon:
         finally:
             reader.cancel()
 
-    async def _says_name(self, cfg, audio, words) -> bool:
-        """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)?"""
+    async def _says_name(self, cfg, audio, words, peak=0.0, source=None) -> bool:
+        """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)? Без подсказки на коротком звуке
+        Whisper часто выдаёт пустоту или «Спасибо.» — тогда решает громкость (UNSURE_MIN)."""
         plain = await self.whisper.transcribe(cfg, audio)
-        ok = name_in(plain, words)
-        if not ok:
-            print(f"wake: без подсказки — «{plain}»", flush=True)
-        return ok
+        if name_in(plain, words):
+            return True
+        if unsure(plain) and peak >= UNSURE_MIN.get(source or "", UNSURE_MIN[""]):
+            print(f"wake: без подсказки — «{plain}», но громко ({peak:.0f}) — зовут", flush=True)
+            return True
+        print(f"wake: без подсказки — «{plain}»", flush=True)
+        return False
 
     async def _barge(self):
         """Перебили по имени: замолчать и бросить прошлый ответ."""
@@ -713,6 +717,27 @@ def after_wake(text: str, words, before: bool = True) -> str | None:
     return rest
 
 
+# громкость, с которой «неясный» вызов (без подсказки — пусто или «Спасибо.») всё же считается вызовом:
+# настоящие у ближнего микрофона — от ~1000, ложные (шум) — 803 и 919 (2026-10-22, 10-26)
+UNSURE_MIN = {config.NEAR_MIC: 1000.0, config.FAR_MIC: 1500.0, "": 1500.0}
+UNSURE = ("спасибо", "продолжение следует", "субтитры", "редактор субтитров", "спасибо за просмотр")
+
+
+def unsure(plain: str) -> bool:
+    """Без подсказки Whisper ничего не понял: пусто или его типовая выдумка на коротком звуке."""
+    t = re.sub(r"[^\w\s]", "", (plain or "").lower()).strip()
+    return not t or any(t.startswith(u) for u in UNSURE)
+
+
+def _lev(a: str, b: str) -> int:
+    d = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, d[0] = d[:], i
+        for j, cb in enumerate(b, 1):
+            d[j] = min(prev[j] + 1, d[j - 1] + 1, prev[j - 1] + (ca != cb))
+    return d[-1]
+
+
 def name_in(text: str, words) -> bool:
     """Есть ли в тексте имя: целиком, выученным вариантом, одним звуком мимо («Аянам») или разбитым на слова
     («А я нами», «Ая нами» — так Whisper пишет его без подсказки)."""
@@ -724,7 +749,8 @@ def name_in(text: str, words) -> bool:
     toks = [sound(t) for t in text.split()]
     spans = {"".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 2, min(len(toks), i + 3) + 1)}
     keys = [sound(w) for w in words if len(sound(w)) >= 5]
-    return any(sp == k or _one_off(sp, k) for sp in spans for k in keys)
+    # слитно — до двух звуков мимо («А я наймел»); «Я на минутку», «а мы на море» — три и больше
+    return any(len(sp) >= 5 and _lev(sp, k) <= 2 for sp in spans for k in keys)
 
 
 def near_name(text: str, words) -> str | None:

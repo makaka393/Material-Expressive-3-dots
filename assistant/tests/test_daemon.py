@@ -540,14 +540,24 @@ class NameHeardTest(unittest.TestCase):
         from glass_assistant.daemon import name_in
         w = config.wake_words(config.DEFAULTS)
         # 16:43 2026-10-26: настоящий вызов дважды отсекло — без подсказки Whisper пишет имя иначе
-        for t in ("Аянами.", "А я нами.", "Ая нами!", "Аянам", "Аянаме, громче", "аянами какая погода"):
+        for t in ("Аянами.", "А я нами.", "Ая нами!", "Аянам", "Аянаме, громче", "аянами какая погода", "А я наймел."):
             self.assertTrue(name_in(t, w), t)
 
     def test_other_speech_rejected(self):
         from glass_assistant.daemon import name_in
         w = config.wake_words(config.DEFAULTS)
-        for t in ("", "Вон стэп малифа саксесс", "Я на минутку отойду", "а мы на море", "Спасибо за просмотр"):
+        for t in ("", "Вон стэп малифа саксесс", "Я на минутку отойду", "а мы на море", "Спасибо за просмотр",
+                  "получили это нет.", "Поехали.", "Аня, громче", "Я на месте"):
             self.assertFalse(name_in(t, w), t)
+
+    def test_unsure_plain_decided_by_loudness(self):
+        # без подсказки на коротком звуке Whisper часто пишет «Спасибо.» — это не ответ, решает громкость:
+        # настоящие вызовы у ближнего микрофона ≥ ~1000, ложные (шум, 2026-10-22/26) — 803 и 919
+        from glass_assistant.daemon import unsure
+        for t in ("", "Спасибо.", "Спасибо за внимание!", "Продолжение следует..."):
+            self.assertTrue(unsure(t), t)
+        for t in ("Поехали.", "Аня на нём.", "получили это нет."):
+            self.assertFalse(unsure(t), t)
 
 
 class WakeListenTest(unittest.IsolatedAsyncioTestCase):
@@ -570,7 +580,7 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.d.whisper.transcribe = transcribe
 
         self.plain = True                                  # проверка без подсказки: имя там есть
-        async def says_name(cfg, audio, words):
+        async def says_name(cfg, audio, words, peak=0.0, source=None):
             return self.plain
         self.d._says_name = says_name
 
