@@ -28,8 +28,10 @@ Item {
     property var ink: null
     readonly property color cFg: ink ? ink.fg : Theme.mono ? "white" : Theme.fg
     readonly property color cDim: ink ? ink.dim : Theme.mono ? "white" : Theme.fgVariant
-    readonly property color cPrimary: ink ? ink.primary : Theme.mono ? "white" : Theme.primary
-    readonly property color cTertiary: ink ? ink.tertiary : Theme.mono ? "white" : Theme.tertiary
+    // на AOD и замке фон тёмный: тёмный primary «точного цвета» (тёмно-бирюзовый и т.п.) терялся —
+    // стрелка и циферблат сливались с фоном. Берём тот же оттенок, но читаемый (как Theme.primaryText)
+    readonly property color cPrimary: ink ? ink.primary : Theme.mono ? "white" : Theme.legible(Theme.primary, Theme.surfaceLowest, 3.4)
+    readonly property color cTertiary: ink ? ink.tertiary : Theme.mono ? "white" : Theme.legible(Theme.tertiary, Theme.surfaceLowest, 3.4)
     readonly property color cBase: ink ? ink.base : Theme.surface
     // крупные залитые фигуры (солнце «Планет», «Формы») и цифры на них; в моно — белые с тёмными цифрами
     readonly property color cFill: Theme.mono ? "white" : Theme.primaryContainer

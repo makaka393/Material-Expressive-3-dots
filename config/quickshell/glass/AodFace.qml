@@ -21,23 +21,22 @@ Item {
         else if (ClockFlight.lifted !== "") ClockFlight.lifted = "";
     }
 
-    // ── «Одни часы»: часы взлетают с места виджета «Часы» (ClockFlight) вместо сборки с нуля.
-    // Окна на столе — взлёт быстрый (окна в это время гаснут — WinHide)
+    // ── «Одни часы»: на пустом столе часы взлетают с места виджета «Часы» (ClockFlight) вместо сборки
+    // с нуля. Есть окна — виджет под ними не виден, взлёт «из-под окна» не читается: обычная сборка циферблата
     property var dock: null               // { cx, cy, k, s } — где был циферблат виджета
-    property bool fast: false
     property real lift: 1                 // ход времени 0 → 1 (циферблату — fly)
     property real liftU: 1                // ход пути — пружинкой M3
     readonly property bool lifting: !!dock && lift < 1
     function takeOff() {
-        const d = ClockFlight.dockGeom(screenName || ClockFlight.focused);
+        const name = screenName || ClockFlight.focused;
+        const d = ClockFlight.hasWindows(name) ? null : ClockFlight.dockGeom(name);
         if (!d) { dock = null; return; }
         dock = d;
         hideDock.restart();
-        fast = ClockFlight.hasWindows(screenName || ClockFlight.focused);
         lift = 0; liftU = 0;
         liftAnim.restart();
     }
-    readonly property int liftDur: fast ? 380 : 1150
+    readonly property int liftDur: 1150
     // виджет прячет циферблат чуть позже: к этому времени AOD уже нарисовал свой — без пустого кадра
     Timer { id: hideDock; interval: 80; onTriggered: if (face.open) ClockFlight.lifted = face.screenName || ClockFlight.focused }
     Component.onDestruction: if (ClockFlight.lifted !== "") ClockFlight.lifted = ""
