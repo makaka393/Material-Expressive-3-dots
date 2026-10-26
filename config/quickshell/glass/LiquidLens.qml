@@ -1,7 +1,7 @@
 import QtQuick
 
 // Линза Liquid Glass под обычным островом (shaders/vega.frag): преломляет снимок экрана, сделанный в
-// момент вызова, на стыке — свет цветов Gemini. Свет живёт голосом: пока слушает — твоим (микрофон), пока
+// момент вызова, на стыке — свет цветов темы. Свет живёт голосом: пока слушает — твоим (микрофон), пока
 // говорит — её; служба шлёт громкость и спектр («level»: v и доли четырёх полос b). Четыре нити света
 // колышутся каждая от своей полосы, стекло расходится кольцами; думает — свет бегает; при вызове — волна.
 ShaderEffect {
@@ -18,6 +18,17 @@ ShaderEffect {
     property var shot: null              // ShaderEffectSource снимка экрана (Bar.qml)
     property color tint: Theme.frost
     property real glassy: 1              // 0 — без преломления: под светом сам остров (блюр темы)
+    // цвета света — из темы (раньше палитра Gemini, на чужой теме выглядела инородно). Тёмный «точный цвет»
+    // осветляется до читаемого на тёмном (Theme.legible), иначе нити гасли; моно-тема — белый свет
+    function glow(c) { return Theme.mono ? Qt.rgba(1, 1, 1, 1) : Theme.legible(c, Theme.surfaceLowest, 4.5); }
+    property color c0: glow(Theme.primary)
+    property color c1: Theme.mono ? Qt.rgba(0.82, 0.82, 0.85, 1) : Qt.lighter(glow(Theme.primary), 1.18)
+    property color c2: glow(Theme.tertiary)
+    property color c3: Theme.mono ? Qt.rgba(0.7, 0.7, 0.74, 1) : glow(Theme.secondary)
+    Behavior on c0 { ColorAnimation { duration: 600 } }
+    Behavior on c1 { ColorAnimation { duration: 600 } }
+    Behavior on c2 { ColorAnimation { duration: 600 } }
+    Behavior on c3 { ColorAnimation { duration: 600 } }
 
     fragmentShader: "shaders/vega.frag.qsb"
     property vector2d size: Qt.vector2d(width, height)
