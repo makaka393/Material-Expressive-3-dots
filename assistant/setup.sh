@@ -30,6 +30,8 @@ for v in en/en_US/lessac/medium/en_US-lessac-medium en/en_US/ryan/medium/en_US-r
     done
 done
 get https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf "$A/models/llm/gemma-4-E4B-it-Q4_K_M.gguf"
+# зрение («что на экране»): проектор картинок, работает на процессоре (look.py)
+get https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/mmproj-F16.gguf "$A/models/llm/gemma-4-E4B-mmproj-F16.gguf"
 command -v llama-server >/dev/null || echo "!! нет llama-server — поставь llama.cpp-cuda (AUR), иначе ответит только Claude"
 
 echo "== whisper.cpp (CUDA)"
