@@ -24,7 +24,9 @@ Singleton {
         { id: "lessac", ru: "Мёд", en: "Honey", lang: "en", female: true, accent: "us" },
         { id: "alba", ru: "Вереск", en: "Heather", lang: "en", female: true, accent: "scot" },
         { id: "ryan", ru: "Графит", en: "Graphite", lang: "en", female: false, accent: "us" },
-        { id: "northern", ru: "Дым", en: "Smoke", lang: "en", female: false, accent: "uk" }
+        { id: "northern", ru: "Дым", en: "Smoke", lang: "en", female: false, accent: "uk" },
+        // голос из VoiceStudio (профиль «Аянами», склонированный по записям); не запущен — звучит Шёлк
+        { id: "studio", ru: "Студия", en: "Studio", lang: "ru", female: true }
     ]
     function voiceInfo(id) { return voices.find(v => v.id === id) || voices[0]; }
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glass-assistant.sock"

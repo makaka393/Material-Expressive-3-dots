@@ -13,6 +13,14 @@ import time
 from . import config
 from .numbers import spoken
 
+STUDIO_RATE = 24000              # VoiceStudio: pcm — 24 кГц, 16 бит, моно
+STUDIO_BACKOFF = 60.0            # с — после отказа VoiceStudio столько не трогаем
+
+
+def _post(url, json, timeout):
+    import httpx2
+    return httpx2.post(url, json=json, timeout=timeout)
+
 RATE = 48000
 LINGER = 0.3          # с — ждём следующую фразу, прежде чем закрыть проигрыватель
 LEAD = 0.12           # с — новый pw-play начинает звучать примерно через столько (запуск и буфер)
@@ -108,6 +116,7 @@ class Voice:
         self.play_end = 0.0                        # когда доиграет отданное pw-play (часы цикла событий)
         self.on_say = None                         # async (текст, через сколько с зазвучит, длительность): остров
                                                    # зажигает буквы фразы в такт голосу
+        self.studio_down = 0.0                     # до какого времени (monotonic) не стучаться в VoiceStudio
 
     def _load(self, path):
         import torch
@@ -145,8 +154,40 @@ class Voice:
             "--media-role", "Assistant", "-", stdin=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
 
     def _synth(self, text, voice):
-        if config.VOICES[voice[0]].engine == "piper":
+        engine = config.VOICES[voice[0]].engine
+        if engine == "piper":
             return self._synth_piper(text, voice)
+        if engine == "studio":
+            return self._synth_studio(text, voice)
+        return self._synth_silero(text, voice)
+
+    def _synth_studio(self, text, voice):
+        """VoiceStudio — голос, склонированный по записям (профиль studio_voice). Не запущен, профиля нет или думает
+        дольше studio_timeout — эта фраза голосом Silero, и минуту не стучимся (ответ не должен замолкать)."""
+        import numpy as np
+        from scipy.signal import resample_poly
+        _, tone, speed, height = voice
+        silero = ("xenia",) + voice[1:]
+        if time.monotonic() < self.studio_down:
+            return self._synth_silero(text, silero)
+        cfg = config.load()
+        _, rate = prosody(tone, speed, height)
+        try:
+            r = _post(cfg["studio_url"].rstrip("/") + "/v1/audio/speech", json={
+                "model": cfg["studio_model"], "input": text, "voice": cfg["studio_voice"], "response_format": "pcm",
+                "language": "ru", "speed": rate / 100}, timeout=cfg["studio_timeout"])
+            r.raise_for_status()
+            pcm = np.frombuffer(r.content, dtype="<i2").astype(np.float32) / 32768.0
+            if not len(pcm):
+                raise ValueError("пустой звук")
+        except Exception as e:
+            print("tts: VoiceStudio:", repr(e)[:160], flush=True)
+            self.studio_down = time.monotonic() + STUDIO_BACKOFF
+            return self._synth_silero(text, silero)
+        audio = resample_poly(pcm, RATE // 8000, STUDIO_RATE // 8000).astype(np.float32)
+        return shape(audio, tone).tobytes()
+
+    def _synth_silero(self, text, voice):
         speaker, tone, speed, height = voice
         pitch, rate = prosody(tone, speed, height)
         if (pitch, rate) == (0, 100):

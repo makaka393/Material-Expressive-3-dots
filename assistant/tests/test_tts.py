@@ -304,3 +304,51 @@ class LevelTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.2)
         self.assertLessEqual(len(got), n + 1)
 
+
+
+class StudioTest(unittest.TestCase):
+    """Голос «Студия» — VoiceStudio (/v1/audio/speech, профиль голоса по имени); не ответил — Silero."""
+
+    def setUp(self):
+        import numpy as np
+        from glass_assistant import tts
+        self.np, self.tts = np, tts
+        self.v = tts.Voice()
+        self.v.model = object()
+        self.cfg = {**config.DEFAULTS, "voice": "studio", "studio_voice": "Аянами"}
+
+    def test_request_and_resample(self):
+        sent = {}
+
+        class Resp:
+            status_code = 200
+            content = (self.np.ones(24000, dtype="<i2") * 1000).tobytes()       # 1 с, 24 кГц, pcm s16le
+
+            def raise_for_status(self):
+                pass
+
+        def post(url, json, timeout):
+            sent.update(url=url, json=json, timeout=timeout)
+            return Resp()
+        with patch("glass_assistant.config.load", return_value=self.cfg), patch.object(self.tts, "_post", post):
+            pcm = self.v._synth("Привет.", ("studio", 0.0, 1.0, 0.0))
+        self.assertTrue(sent["url"].endswith("/v1/audio/speech"))
+        self.assertEqual(sent["json"]["voice"], "Аянами")
+        self.assertEqual(sent["json"]["response_format"], "pcm")
+        self.assertEqual(sent["json"]["language"], "ru")
+        audio = self.np.frombuffer(pcm, dtype=self.np.float32)
+        self.assertAlmostEqual(len(audio) / self.tts.RATE, 1.0, places=2)      # 24 → 48 кГц
+
+    def test_fallback_to_silero_and_backoff(self):
+        calls = []
+
+        def post(url, json, timeout):
+            calls.append(1)
+            raise OSError("connection refused")
+        silero = []
+        with patch("glass_assistant.config.load", return_value=self.cfg), patch.object(self.tts, "_post", post), \
+             patch.object(self.tts.Voice, "_synth_silero", lambda s, text, voice: silero.append(voice[0]) or b"x"):
+            self.assertEqual(self.v._synth("Раз.", ("studio", 0.0, 1.0, 0.0)), b"x")
+            self.assertEqual(self.v._synth("Два.", ("studio", 0.0, 1.0, 0.0)), b"x")
+        self.assertEqual(silero, ["xenia", "xenia"])
+        self.assertEqual(len(calls), 1)            # после отказа минуту не стучимся — фразы сразу голосом Silero

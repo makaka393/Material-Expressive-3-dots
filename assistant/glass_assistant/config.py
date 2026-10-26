@@ -21,7 +21,11 @@ DEFAULTS = {
     "effort": "low",             # low | medium | high — глубина размышлений Claude (ниже — быстрее)
     "speak_voice": True,         # озвучивать ответы на голосовые вопросы
     "speak_typed": False,        # и на вопросы из лаунчера
-    "voice": "xenia",            # голос Silero: женские xenia, kseniya, baya; мужские aidar, eugene
+    "voice": "xenia",            # голос Silero: женские xenia, kseniya, baya; мужские aidar, eugene; studio — VoiceStudio
+    "studio_url": "http://127.0.0.1:3900",       # VoiceStudio (локально): OpenAI-совместимый /v1/audio/speech
+    "studio_voice": "Аянами",                    # имя профиля голоса в VoiceStudio
+    "studio_model": "omnivoice",                 # движок VoiceStudio: omnivoice, cosyvoice, voxcpm2…
+    "studio_timeout": 8,                         # с — дольше: эта фраза голосом Silero, VoiceStudio — минуту не трогаем
     "voice_tone": 0.0,           # тон: −1 мягче … +1 твёрже (tts.prosody, tts.shape)
     "voice_speed": 1.0,          # скорость: 0,75 … 1,35
     "voice_height": 0.0,         # высота: −1 ниже … +1 выше (±15 %)
@@ -73,6 +77,8 @@ VOICES = {
     "lessac": VoiceInfo("piper", "en", True, "en_US-lessac-medium"), "ryan": VoiceInfo("piper", "en", False, "en_US-ryan-medium"),
     "alba": VoiceInfo("piper", "en", True, "en_GB-alba-medium"),
     "northern": VoiceInfo("piper", "en", False, "en_GB-northern_english_male-medium"),
+    # голос из VoiceStudio (клон по записям): профиль studio_voice; VoiceStudio не запущен — фразы голосом Silero
+    "studio": VoiceInfo("studio", "ru", True, None),
 }
 PIPER = DATA / "models/tts/piper"
 
