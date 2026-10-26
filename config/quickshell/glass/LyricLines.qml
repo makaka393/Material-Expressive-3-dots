@@ -25,18 +25,31 @@ Item {
 
     function clear() { words.clear(); lineCount = 1; focusY = 0; }
 
-    function norm(w) { return w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }
+    function norm(w) { return w.toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]/gu, ""); }
+    // то же слово, уточнённое Whisper: регистр, пунктуация, ё/е, один звук мимо у длинного
+    function same(a, b) {
+        const x = norm(a), y = norm(b);
+        if (x === y) return true;
+        if (Math.min(x.length, y.length) < 4 || Math.abs(x.length - y.length) > 1) return false;
+        let i = 0;
+        while (i < x.length && i < y.length && x[i] === y[i]) i++;
+        return x.slice(i + 1) === y.slice(i + 1) || x.slice(i + 1) === y.slice(i) || x.slice(i) === y.slice(i + 1);
+    }
 
-    // живой текст: общее начало остаётся как было (уточнилась пунктуация — меняем без анимации),
-    // остальное — новыми словами, которые выплывают вслед за уже появившимися
+    // Живой текст. Каждый черновик Whisper чуть другой (пунктуация, «ещё»/«еще», слово уточнилось), а в конце
+    // приходит итоговая фраза уже без имени. Раньше на первом несовпадении все слова после него стирались и
+    // выплывали заново — фраза «прописывалась» по нескольку раз. Теперь показанное не анимируется повторно:
+    // пропало имя в начале — убираем его, слово поменялось — меняем текст на месте, выплывают только новые слова
     function setText(text) {
         const ws = text.split(/\s+/).filter(w => w.length > 0);
-        let k = 0;
-        while (k < words.count && k < ws.length && norm(words.get(k).text) === norm(ws[k])) {
-            if (words.get(k).text !== ws[k]) words.setProperty(k, "text", ws[k]);
-            k++;
+        if (ws.length > 0 && words.count > 0 && !same(words.get(0).text, ws[0])) {
+            for (let j = 1; j <= Math.min(3, words.count - 1); j++)
+                if (same(words.get(j).text, ws[0])) { words.remove(0, j); break; }
         }
-        if (k < words.count) words.remove(k, words.count - k);
+        const k = Math.min(words.count, ws.length);
+        for (let i = 0; i < k; i++)
+            if (words.get(i).text !== ws[i]) words.setProperty(i, "text", ws[i]);
+        if (words.count > ws.length) words.remove(ws.length, words.count - ws.length);
         let t = now;
         if (words.count > 0) {
             const last = words.get(words.count - 1);
