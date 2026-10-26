@@ -16,7 +16,7 @@ from datetime import datetime
 
 import httpx2
 
-from . import activity, config, feedback, games, intents, lessons, look, memory, profile, tools
+from . import activity, config, feedback, games, intents, lessons, look, memory, tools
 
 SYSTEM = """Ты — голосовой ассистент на компьютере пользователя (Arch Linux, Hyprland). Отвечай по-русски.
 - Просят что-то сделать — вызови инструмент. Не переспрашивай, если можно разумно догадаться.
@@ -353,7 +353,7 @@ class LocalBrain:
         return Reply(reply_text, actions)
 
     async def _context(self, text) -> tuple:
-        """Справка к вопросу: снимок экрана (look), буфер обмена, история окон, привычки к «включи что-нибудь».
+        """Справка к вопросу: снимок экрана (look), буфер обмена, история окон.
         → (строки к сообщению, PNG или None, отвечать ли только словами). Не вышло — так и пишем: модель скажет
         честно, а не придумает."""
         extra, image = "", None
@@ -371,10 +371,8 @@ class LocalBrain:
             a, b = activity.when(text)
             s = activity.summary(activity.store.rows(a.timestamp(), b.timestamp(), live=True))
             extra += f"\n[История окон с {a:%d.%m %H:%M} до {b:%H:%M}: {s or 'ничего не записано'}]"
-        if not extra and not image and profile.VAGUE_MUSIC.search(text.lower()):
-            habits = profile.line()
-            if habits:
-                return "\n" + habits, None, False   # музыку включает инструмент, привычки — только подсказка
+        # музыку «без названия» привычками больше не подсказываем: модель брала из подсказки общий запрос («крутой
+        # рэп») и искала его в Spotify; теперь такие просьбы — только своё (media.favorites)
         return extra, image, bool(extra or image)
 
     async def _retry(self, msgs, calls, results, shown, on_delta, on_action):

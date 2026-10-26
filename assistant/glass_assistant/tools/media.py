@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from .. import activity, config
+from .. import activity, config, journal
 from . import base, register
 from .base import Result, Tool
 
@@ -38,19 +38,53 @@ def favorite_tracks(rows: list) -> list:
     return [{"uri": u, "name": name[u], "sec": sec[u]} for u in top]
 
 
+# Общий запрос без исполнителя и названия — «крутой рэп», «что-нибудь спокойное», «музыка для работы». Его в поиск
+# Spotify не отдаём: там случайный трек с таким названием («Крутой Рэп» — Капелюшин ДК, 2026-10-26). Только своё
+GENERIC = re.compile(
+    r"(музык|музон|песн|песен|трек|рэп|реп|хип|рок|поп|попс|джаз|клубн|танцев|электрон|lofi|lo|fi|chill|ambient|"
+    r"relax|расслаб|спокойн|весел|грустн|бодр|энергичн|медленн|быстр|крут|прикольн|клев|хорош|любим|нов|хит|топ|"
+    r"лучш|плейлист|подборк|работ|учеб|сна|сон|спорт|тренировк|вечер|утр|ноч|фон|русск|английск|зарубежн|иностран|"
+    r"что|какой|какую|какие|какое|нибудь|то|мне|для|под|по|из|и|в|на|с|послушать|включи|поставь|вруби|"
+    r"чего|чтоб|чтобы|типа|ну|"
+    # связки и мат вокруг просьбы: «включи музыку, ёпта говорю» — тоже без названия
+    r"епта|ептыть|бля|блять|блин|нахуй|говорю|сказал|же|давай|плиз|пожалуйста|уже|короче|слышь|эй)")
+
+
+def generic(query: str) -> bool:
+    words = re.findall(r"[\w]+", query.lower().replace("ё", "е"))
+    return bool(words) and all(GENERIC.fullmatch(w) or GENERIC.match(w) and len(w) > 3 for w in words)
+
+
+def searched(rows: list) -> list:
+    """Что он сам называл («включи фараона» → PHARAOH) — удачные play_music с конкретным запросом, частые первыми."""
+    count, name = defaultdict(int), {}
+    for r in rows:
+        for c in r.get("calls") or []:
+            q = ((c.get("args") or {}).get("query") or "").strip()
+            if c.get("name") == "play_music" and c.get("ok") and q and not generic(q):
+                count[q.casefold()] += 1
+                name.setdefault(q.casefold(), q)
+    return [name[k] for k in sorted(count, key=count.get, reverse=True)]
+
+
 async def favorites():
-    """«Включи музыку» — случайный трек из любимого (чем дольше слушал, тем вероятнее); дальше Spotify сам продолжит
-    похожим. Свои плейлисты и «Любимые треки» через MPRIS Spotify не открывает, а Web API без входа их не видит.
-    Истории ещё нет — просто продолжить то, что на паузе."""
+    """Музыка без названия — только своё: треки, которые он дольше всего слушал (история музыки), и то, что сам
+    называл (журнал); чем дольше слушал или чаще просил — тем вероятнее. Дальше Spotify сам продолжит похожим.
+    «Любимые треки» и плейлисты через MPRIS Spotify не открывает, а Web API без входа их не видит.
+    Ничего своего ещё нет — продолжить то, что на паузе (это и есть его плейлист)."""
     now = time.time()
-    tracks = favorite_tracks(activity.music.rows(now - 30 * 86400, now))
-    if not tracks:
-        return await media({"action": "play"})
-    pick = random.choices(tracks, weights=[t["sec"] for t in tracks], k=1)[0]
+    pool = [(t["uri"], t["name"], t["sec"]) for t in favorite_tracks(activity.music.rows(now - 30 * 86400, now))]
+    pool += [(None, q, 180.0) for q in searched(journal.store.tail(2000))[:FAV_TOP]]
+    if not pool:
+        r = await media({"action": "play"})
+        return Result(r.ok, "Продолжаю, что играло" if r.ok else r.show, r.say)
+    uri, name, _ = random.choices(pool, weights=[p[2] for p in pool], k=1)[0]
+    if uri is None:
+        return await _play(name, "any")
     if not await _spotify_running():
         return Result(False, "Spotify не запустился", "Spotify не запустился.")
-    await base.sh("playerctl", "-p", "spotify", "open", pick["uri"])
-    return Result(True, f"Включаю любимое: {pick['name']}")
+    await base.sh("playerctl", "-p", "spotify", "open", uri)
+    return Result(True, f"Включаю любимое: {name}")
 
 
 async def media(args):
@@ -277,9 +311,15 @@ NO_BG = Result(False, "Болгарское не включаю", "Болгар�
 
 async def play_music(args):
     query = args["query"].strip()
+    if generic(query):                       # «включи крутой рэп» — без названия: только своё
+        return await favorites()
+    return await _play(query, args.get("kind"))
+
+
+async def _play(query, kind):
     if _bulgarian_text(query):
         return NO_BG
-    kind = args.get("kind") if args.get("kind") in ("artist", "album", "playlist", "track") else "any"
+    kind = kind if kind in ("artist", "album", "playlist", "track") else "any"
     if os.environ.get("SPOTIFY_CLIENT_ID") and os.environ.get("SPOTIFY_CLIENT_SECRET"):
         found = await search(query, kind if kind != "any" else "track")
         if not found:
@@ -302,6 +342,6 @@ register(Tool(
     "play_music",
     "Найти и включить в Spotify конкретное: трек, исполнителя, альбом, плейлист («включи Linkin Park», «поставь Numb», "
     "«вруби металлику»). query — название в именительном падеже, как его пишут: Metallica, «Король и Шут». "
-    "Без названия не вызывать — это media",
+    "Без названия («включи рэп», «что-нибудь для работы») не вызывать — это media favorites",
     {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["track", "artist", "album", "playlist", "any"]}},
     ["query"], play_music))

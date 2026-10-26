@@ -85,7 +85,9 @@ CASES = [
     ("разверни окно на весь экран", [("window", lambda c: arg(c, "action") == "fullscreen")]),
     ("включи linkin park", [("play_music", lambda c: "linkin" in low(arg(c, "query")))]),
     ("поставь песню numb", [("play_music", lambda c: "numb" in low(arg(c, "query")))]),
-    ("вруби что-нибудь из кино", [("play_music", lambda c: "кино" in low(arg(c, "query")))]),
+    # без названия — только своё (2026-10-26): media favorites; play_music с общим запросом код и так переводит туда
+    ("вруби что-нибудь из кино", ([("media", lambda c: arg(c, "action") == "favorites")],
+                                  [("play_music", lambda c: "кино" in low(arg(c, "query")))])),
     ("включи другую песню", [("media", lambda c: arg(c, "action") == "next")]),
     # память: запомнить, забыть, вспомнить (во временной памяти уже есть «Пользователя зовут Рома»)
     ("запомни, что я люблю linkin park", [("remember", lambda c: "linkin" in low(arg(c, "fact")))]),

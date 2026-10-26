@@ -1,4 +1,4 @@
-"""Контекст для локальной модели (2026-10-26): экран, буфер обмена, история окон, привычки; утренняя сводка;
+"""Контекст для локальной модели (2026-10-26): экран, буфер обмена, история окон; музыка «только своё»; утренняя сводка;
 чистка журнала и логов."""
 import json
 import tempfile
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from glass_assistant import activity, housekeeping, look, morning, profile
+from glass_assistant import activity, housekeeping, look, morning
 
 
 def tmp() -> Path:
@@ -128,24 +128,6 @@ class LookTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(text), look.CLIP_MAX)
 
 
-class ProfileTest(unittest.TestCase):
-    def test_habits_from_journal(self):
-        rows = []
-        for _ in range(3):
-            rows.append({"text": "открой клод", "calls": [{"name": "app", "args": {"action": "open", "name": "Claude"}, "ok": True}]})
-        rows.append({"text": "включи фараона", "calls": [{"name": "play_music", "args": {"query": "PHARAOH"}, "ok": True}]})
-        rows.append({"text": "включи фараона", "calls": [{"name": "play_music", "args": {"query": "pharaoh"}, "ok": True}]})
-        rows.append({"text": "открой телегу", "calls": [{"name": "app", "args": {"action": "open", "name": "x"}, "ok": False}]})
-        line = profile.habits(rows, [])
-        self.assertIn("Claude", line)
-        self.assertIn("PHARAOH", line)
-        self.assertNotIn("x", line.split("Claude")[0])         # неудачное открытие не считается
-        self.assertLess(len(line), 260)
-
-    def test_no_data_no_line(self):
-        self.assertEqual(profile.habits([], []), "")
-
-
 class MorningTest(unittest.IsolatedAsyncioTestCase):
     async def test_once_per_morning(self):
         state = tmp() / "morning.json"
@@ -240,8 +222,51 @@ class FavoritesTest(unittest.IsolatedAsyncioTestCase):
 
     def test_intents(self):
         from glass_assistant.intents import match
-        for q in ("включи музыку", "вруби музыку", "поставь мне музыку", "включи любимое"):
+        for q in ("включи музыку", "вруби музыку", "поставь мне музыку", "включи любимое", "Включи музыку, ёпта говорю.",
+                  "включи музыку для работы"):
             m = match(q)
             self.assertEqual((m[0], m[1]) if m else None, ("media", {"action": "favorites"}), q)
         for q in ("продолжи музыку", "продолжи", "играй"):
             self.assertEqual(match(q)[1], {"action": "play"}, q)
+        self.assertIsNone(match("включи музыку металлики"))          # с названием — модели (play_music)
+
+
+class OwnMusicTest(unittest.IsolatedAsyncioTestCase):
+    """«Если я не уточняю — только из моего» (2026-10-26): общий запрос в поиск не уходит."""
+
+    def test_generic_queries(self):
+        from glass_assistant.tools import media
+        for q in ("крутой рэп", "прикольные песни", "музыка для работы", "что-нибудь спокойное", "рэпчик", "lofi",
+                  "какую-нибудь музыку", "хиты"):
+            self.assertTrue(media.generic(q), q)
+        for q in ("PHARAOH", "Фараон", "Linkin Park", "Numb", "Король и Шут", "YUNG TRAPPA", "Фруктовый"):
+            self.assertFalse(media.generic(q), q)
+
+    async def test_generic_play_music_goes_to_favorites(self):
+        from glass_assistant.tools import media
+        fav = AsyncMock(return_value=media.Result(True, "Включаю любимое: PHARAOH — Фруктовый"))
+        with patch.object(media, "favorites", fav), patch.object(media, "search", AsyncMock()) as search:
+            r = await media.play_music({"query": "крутой рэп", "kind": "any"})
+        fav.assert_awaited_once()
+        search.assert_not_awaited()
+        self.assertIn("PHARAOH", r.show)
+
+    def test_searched_queries_join_favorites(self):
+        from glass_assistant.tools import media
+        journal = [{"calls": [{"name": "play_music", "args": {"query": "PHARAOH"}, "ok": True}]},
+                   {"calls": [{"name": "play_music", "args": {"query": "крутой рэп"}, "ok": True}]},
+                   {"calls": [{"name": "play_music", "args": {"query": "Numb"}, "ok": False}]}]
+        self.assertEqual(media.searched(journal), ["PHARAOH"])
+
+    async def test_favorite_query_played_by_search(self):
+        from glass_assistant.tools import media
+        sh = AsyncMock(return_value="")
+        with patch.object(media.activity.music, "rows", return_value=[]), \
+             patch.object(media, "searched", return_value=["PHARAOH"]), \
+             patch.object(media, "search", AsyncMock(return_value={"uri": "spotify:artist:X", "name": "PHARAOH", "by": ""})), \
+             patch.object(media, "_spotify_running", AsyncMock(return_value=True)), \
+             patch.dict("os.environ", {"SPOTIFY_CLIENT_ID": "i", "SPOTIFY_CLIENT_SECRET": "s"}), \
+             patch("glass_assistant.tools.base.sh", sh):
+            r = await media.favorites()
+        sh.assert_awaited_with("playerctl", "-p", "spotify", "open", "spotify:artist:X")
+        self.assertIn("PHARAOH", r.show)

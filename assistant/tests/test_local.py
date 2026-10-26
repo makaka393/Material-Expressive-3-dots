@@ -369,15 +369,6 @@ class ContextTest(BrainTest):
             await self.ask("переведи что я скопировал")
         self.assertIn("[Буфер обмена: «Hello»]", self.llama.bodies[0]["messages"][-1]["content"])
 
-    async def test_vague_music_gets_habits_but_tools_stay(self):
-        # просьба сделать без вызова — переспрос с обязательным вызовом (второй запрос)
-        self.llama.replies = [[text("Включаю.")], [call(0, "nothing_fits", "{}", id="c1")]]
-        with patch("glass_assistant.local.profile.line", return_value="[Его привычки: слушает PHARAOH.]"):
-            await self.ask("включи что-нибудь из музыки")
-        body = self.llama.bodies[0]
-        self.assertIn("PHARAOH", body["messages"][-1]["content"])
-        self.assertNotEqual(body.get("tool_choice"), "none")
-
 
 class GateTest(unittest.TestCase):
     def run_gate(self, chunks):
