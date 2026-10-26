@@ -552,6 +552,11 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
             return self.heard.pop(0) if self.heard else ""
         self.d.whisper.transcribe = transcribe
 
+        self.plain = True                                  # проверка без подсказки: имя там есть
+        async def says_name(cfg, audio, words):
+            return self.plain
+        self.d._says_name = says_name
+
         async def no_partial(audio):
             pass
         self.d.partial = lambda cfg, prefix="": no_partial     # черновики — отдельными тестами (DaemonTest)
@@ -565,7 +570,7 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.d.emit = emit
 
     async def test_name_alone_chimes_fast(self):
-        self.heard = ["Аянами.", "А я нами."]               # второе — проверка без подсказки: речь есть
+        self.heard = ["Аянами."]
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0), ("quiet", 5)]))
         play.assert_called_once_with("wake")
@@ -574,10 +579,23 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_name_only_from_noise_ignored(self):
         # на шуме с подсказкой Whisper пишет одно имя; без подсказки там тишина — не звали, не выскакивать
-        self.heard = ["Аянами!", ""]
+        self.heard = ["Аянами!"]
+        self.plain = False
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0)]))
         play.assert_not_called()
+        self.assertEqual(self.started, [])
+
+    async def test_name_with_song_without_name_ignored(self):
+        # музыка: с подсказкой Whisper слышит «Аянам, вон сты малифа…», без неё имени там нет (2026-10-22)
+        self.heard = ["Аянам, вон сты малифа суксессы."]
+        self.plain = False
+        await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 3.0)]))
+        self.assertEqual(self.started, [])
+
+    async def test_talking_about_her_ignored(self):
+        self.heard = ["Так, смотри, в чем беда. Аянами очень часто активируется."]
+        await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 3.0)]))
         self.assertEqual(self.started, [])
 
     async def test_name_with_question_waits_for_rest(self):

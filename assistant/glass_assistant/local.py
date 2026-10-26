@@ -76,7 +76,9 @@ def system(cfg) -> str:
     base = SYSTEM if config.female(cfg) else SYSTEM.replace("ответь сама", "ответь сам").replace("Не уверена", "Не уверен")
     # характер строкой в промпте («спокойно, коротко, без восклицаний») делал её разговорчивой: переспрашивала
     # вместо вызова (eval 83/90 против 79/80) — характер в коротких ответах и голосе, а здесь только имя
-    return base + f"\nТебя зовут {config.NAME}." + english + config.about(cfg, short=True) + memory.store.prompt()
+    # «Я большая языковая модель от Google», отказ сказать матерное слово, нравоучения (журнал 2026-10-22) —
+    # строкой после имени: в списке правил она делала её «другом», который обещает вместо вызова (eval 87/90)
+    return base + f"\nТебя зовут {config.NAME}. Не называй себя языковой моделью и не упоминай Google. Говори просто, как друг, без морали." + english + config.about(cfg, short=True) + memory.store.prompt()
 
 
 def hint(near: list) -> str:

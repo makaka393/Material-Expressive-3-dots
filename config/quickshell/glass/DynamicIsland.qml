@@ -33,8 +33,10 @@ Island {
     property var shotTex: null
     property vector2d screenSize: Qt.vector2d(1, 1)
     property bool lens: false
+    // без эффектов (Config.vegaFx выкл.) — остров просто раскрывается карточкой с текстом
+    readonly property bool plain: !Config.vegaFx
     function openLens() {
-        if (assist) { if (shotView) shotView.captureFrame(); lensTimer.restart(); }
+        if (assist) { if (shotView && !plain) shotView.captureFrame(); lensTimer.restart(); }
         else { lensTimer.stop(); lens = false; }
     }
     onAssistChanged: openLens()
@@ -44,7 +46,8 @@ Island {
     targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
                : mode === "media" || mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
                : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30) : compact.implicitWidth + 30
-    targetHeight: lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
+    targetHeight: lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
+                : lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
                 : mode === "media" ? 184 : mode === "weather" ? 196 : mode === "calendar" ? 328 : Theme.barHeight
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
@@ -241,7 +244,7 @@ Island {
         screen: root.screenSize
         shot: root.shotTex
         tint: Theme.frost
-        visible: root.lens || open > 0.01
+        visible: !root.plain && (root.lens || open > 0.01)
         // что говоришь ты и что отвечает она — по буквам, как строки песни
         IslandLyrics {
             id: lyrics
@@ -254,6 +257,52 @@ Island {
         MouseArea {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: parent.top; topMargin: Theme.barHeight }
             enabled: root.lens
+            cursorShape: Qt.PointingHandCursor
+            onClicked: Assistant.busy ? Assistant.stop() : Assistant.dismiss()
+        }
+    }
+
+    // простая карточка: состояние, что услышала, что отвечает (и что сделала). Без анимаций — сразу текст
+    Item {
+        anchors { fill: parent; topMargin: Theme.barHeight }
+        visible: root.plain && root.lens
+        property string said: ""                // ответ по фразам, пока говорит (целиком приходит в конце)
+        id: plainBox
+        Connections {
+            target: Assistant
+            function onStateChanged() { if (Assistant.state === "listening") plainBox.said = ""; }
+            function onSentence(text, at, dur) { plainBox.said = (plainBox.said + " " + text).trim(); }
+        }
+        Column {
+            id: plainCard
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 26; rightMargin: 26; topMargin: 12 }
+            spacing: 6
+            readonly property string reply: Assistant.answer !== "" ? Assistant.answer : plainBox.said !== "" ? plainBox.said
+                : Assistant.actions.length > 0 ? Assistant.actions.map(a => a.show || "").filter(x => x).join(" · ") : ""
+            Label {
+                text: Assistant.error !== "" && !Assistant.busy ? Assistant.error
+                    : Assistant.state === "listening" ? I18n.t("Слушаю…", "Listening…")
+                    : Assistant.state === "transcribing" ? I18n.t("Разбираю…", "Transcribing…")
+                    : Assistant.state === "thinking" ? I18n.t("Думаю…", "Thinking…") : Assistant.name
+                size: 13; weight: 700; color: Theme.primaryText; elide: Text.ElideNone
+            }
+            Label {
+                width: parent.width
+                visible: text !== ""
+                text: Assistant.state === "listening" && Assistant.live !== "" ? Assistant.live : Assistant.heard
+                size: 15; weight: 500; color: Theme.fgVariant
+                wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideLeft
+            }
+            Label {
+                width: parent.width
+                visible: text !== ""
+                text: plainCard.reply
+                size: 17; weight: 600; color: Theme.fg
+                wrapMode: Text.WordWrap; maximumLineCount: 5
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             onClicked: Assistant.busy ? Assistant.stop() : Assistant.dismiss()
         }

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 # что можно сказать перед словом: «эй, морковь …»; иначе «купи морковку» ушло бы в Claude
 FILLERS = {"эй", "окей", "ок", "слушай"}
 QUOTES = "«»\"„“”'"                  # Whisper иногда берёт фразу в кавычки
+# что может стоять перед именем при живом вызове (wake strict): «так, Аянами…», «ну, Аянами…»
+WAKE_LEAD = FILLERS | {"так", "ну", "привет"}
 
 
 @dataclass
@@ -49,21 +51,26 @@ def sound(word: str) -> str:
     return re.sub(r"[^\w]", "", word.lower()).translate(LATIN).translate(SOUND)
 
 
-def wake(text: str, words, before: bool = True) -> str | None:
+def wake(text: str, words, before: bool = True, strict: bool = False) -> str | None:
     """Если во фразе есть слово-активатор — что к нему сказано ("" — только имя), иначе None.
 
     Имя ищется по всей фразе: «так, Аянами, громче», обрывок чужой речи перед ним, «- Аянами, …» (Whisper
     ставит тире). Сказано после имени — это и есть вопрос; имя в конце («Какая погода, Аянами?») — вопрос
     перед ним, если он в том же предложении. Длинные слова («обсидиан») — по началу: «обсидианчик»;
     короткие («обс», «вега») — только целиком: иначе «обсудим», «Вегас». before=False — вопрос только после
-    имени: перебили, пока говорила, — перед именем звучала она сама."""
+    имени: перебили, пока говорила, — перед именем звучала она сама. strict — живой вызов: имя только первым
+    словом (перед ним — разве что «эй», «так») или последним; посреди фразы — разговор о ней, не вызов."""
     keys = [sound(w) for w in words]
     toks = text.split()
+    lead = {sound(f) for f in WAKE_LEAD}
     for i in range(len(toks)):
+        first = all(sound(t) in lead or not sound(t) for t in toks[:i])      # перед ним — только «эй», «так», «-»
         cands = [(sound(toks[i]), 1)]
         if cands[0][0] in ("а", "у") and i + 1 < len(toks):
             cands.append((cands[0][0] + sound(toks[i + 1]), 2))       # «а псих» — это «обсик»
         for k, n in cands:
+            if strict and not first and i + n < len(toks):
+                continue                                                  # посреди фразы — говорят о ней
             if k and any(k == w or len(w) >= 6 and k.startswith(w[:6]) for w in keys):
                 tail = text.split(None, i + n)
                 rest = tail[i + n].lstrip(" ,.!?-—–…" + QUOTES).rstrip(" " + QUOTES) if len(tail) > i + n else ""

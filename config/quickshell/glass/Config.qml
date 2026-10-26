@@ -29,6 +29,8 @@ Singleton {
     readonly property string aodFace: aodFaces.indexOf(cfg.aodClock) >= 0 ? cfg.aodClock : "analog"
     // «Одни часы»: циферблат AOD — он же на замке и в виджетах «Часы»; при входе часы переезжают на стол (ClockFlight)
     property alias oneClock: cfg.oneClock
+    // остров Аянами: false — простая карточка «что слышу / что отвечает» без линзы, света и букв (пока так)
+    property alias vegaFx: cfg.vegaFx
     property alias aodTimeout: cfg.aodTimeout         // через сколько секунд простоя
     property alias aodDim: cfg.aodDim                 // насколько темнеет фон: 0.5…1
     property alias aodMusic: cfg.aodMusic
@@ -71,6 +73,7 @@ Singleton {
             property bool aodEnabled: true
             property string aodClock: "analog"
             property bool oneClock: true
+            property bool vegaFx: false
             property int aodTimeout: 300
             property real aodDim: 0.86
             property bool aodMusic: true

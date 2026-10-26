@@ -96,6 +96,21 @@ class NameTest(unittest.TestCase):
         self.assertEqual(wake("Ну и дела. Аянами.", w), "")              # другое предложение — только имя
         self.assertEqual(wake("Будет солнечно, Аянами", w, before=False), "")   # перебили — её речь не вопрос
 
+    def test_strict_name_only_at_edges(self):
+        # strict — при живом вызове: имя первым словом (после «эй», «так», «ну») или последним. Упоминание
+        # посреди фразы — разговор о ней, не вызов: «…беда. Аянами очень часто активируется» будило (2026-10-26)
+        from glass_assistant.router import wake
+        w = config.wake_words(config.DEFAULTS)
+        for heard in ("Так, смотри, в чем беда. Аянами очень часто активируется типа в нихуя.",
+                      "Смотри, в чем беда. Аянами очень часто активируется", "я вчера говорил Аянами про погоду"):
+            self.assertIsNone(wake(heard, w, strict=True), heard)
+        for heard, rest in [("Аянами, громче", "громче"), ("Так, Аянами, громче.", "громче."), ("эй, Аянами", ""),
+                            ("Ну, Аянами, какая погода?", "какая погода?"), ("Какая погода, Аянами?", "Какая погода"),
+                            ("- Аянами, следующий трек", "следующий трек")]:
+            self.assertEqual(wake(heard, w, strict=True), rest, heard)
+        # без strict (своё имя в её речи — эхо) — по всей фразе, как раньше
+        self.assertEqual(wake("Я Аянами, твой ассистент", w), "твой ассистент")
+
     def test_old_names_retired(self):
         from glass_assistant.router import wake
         for heard in ("Обсидиан, громче", "Ирис, громче", "Аврора, громче", "Вега, громче", "Рей, громче"):

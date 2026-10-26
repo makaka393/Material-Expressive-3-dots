@@ -356,7 +356,7 @@ class Daemon:
                     # в смеси двух голосов Whisper слышит её, а не тебя — с подсказкой перебили 8 из 8, без — 6
                     head = list(ring)
                     text = await self.whisper.transcribe(cfg, np.concatenate(head), prompt=config.WAKE_PROMPT)
-                    if after_wake(text, words) is None or self._echo(words, barge=True):
+                    if after_wake(text, words, before=False) is None or self._echo(words, barge=True):
                         continue
                     await self._barge()
                     await self._woke(cfg, queue, vad, text, before=False, head=head)
@@ -386,9 +386,10 @@ class Daemon:
                     continue
                 if self._echo(words, barge=False):
                     continue
-                if not rest and not await self.whisper.transcribe(cfg, np.concatenate(chunk)):
-                    # одно имя — и без подсказки там тишина: Whisper дописал подсказку к шуму, не звали
-                    print(f"wake: «{text}» только с подсказкой — шум (громкость {peak:.0f})", flush=True)
+                if not await self._says_name(cfg, np.concatenate(chunk), words):
+                    # с подсказкой Whisper дописывает имя к шуму и песням («Аянам, вон сты малифа…»):
+                    # без подсказки имени там нет — не звали
+                    print(f"wake: «{text}» только с подсказкой — не звали (громкость {peak:.0f})", flush=True)
                     continue
                 print(f"wake: «{text}» громкость {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
                 if self.near_hint and time.monotonic() - self.near_hint[1] < WAKE_LEARN_GAP:
@@ -404,6 +405,12 @@ class Daemon:
                 return
         finally:
             reader.cancel()
+
+    async def _says_name(self, cfg, audio, words) -> bool:
+        """Проверка вызова: тот же кусочек без подсказки — имя (или похожее на него на один звук) есть?"""
+        plain = await self.whisper.transcribe(cfg, audio)
+        return bool(plain) and (wake(plain, words) is not None or after_wake(plain, words, before=False) is not None
+                                or near_name(plain, words) is not None)
 
     async def _barge(self):
         """Перебили по имени: замолчать и бросить прошлый ответ."""
@@ -664,7 +671,9 @@ class Daemon:
 def after_wake(text: str, words, before: bool = True) -> str | None:
     """Если во фразе есть имя ассистента — что к нему сказано ("" — только имя), иначе None.
     Выученные варианты имени (lessons.wake_words) — только первым словом: в середине чужой речи не будят."""
-    rest = wake(text, words, before)                   # «эй, Аянами …», «Ayanami, …», «Какая погода, Аянами?» — по звучанию
+    # «эй, Аянами …», «Ayanami, …», «Какая погода, Аянами?» — по звучанию; посреди фразы — не вызов (strict),
+    # кроме «перебили»: там перед именем в кусочке звучит её речь
+    rest = wake(text, words, before, strict=before)
     learned = lessons.store.wake_words()
     if rest is None and learned:
         toks = text.split()
