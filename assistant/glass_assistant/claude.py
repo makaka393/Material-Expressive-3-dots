@@ -9,7 +9,7 @@ from datetime import datetime
 
 import anthropic
 
-from . import config, memory, tools
+from . import config, memory, taste, tools
 from .local import Reply
 
 SYSTEM = """Ты — {name}, личный ассистент в оболочке glass на компьютере пользователя (Arch Linux, Hyprland, \
@@ -29,6 +29,16 @@ VOICE_NOTE = ("Этот ответ будет озвучен голосом. О�
 
 MAX_ROUNDS = 5               # кругов «инструмент → результат» на один вопрос
 
+
+
+def _taste() -> str:
+    """Любимые исполнители и жанры из лайков Spotify (taste.py) — чтобы «включи что-нибудь в моём стиле» попадало."""
+    try:
+        t = taste.store.summary()
+    except Exception as e:
+        print("вкус:", repr(e), flush=True)
+        return ""
+    return "\n" + t if t else ""
 
 class Conversation:
     """Сообщения разговора как есть (с блоками размышлений и вызовами инструментов), только дописываются."""
@@ -103,7 +113,7 @@ class ClaudeBrain:
                 system=SYSTEM.format(name=config.NAME,
                                      gender="женском" if config.female(cfg) else "мужском")
                        + ("\n- Отвечай по-английски: выбран английский голос." if config.lang(cfg) == "en" else "")
-                       + config.about(cfg) + memory.store.prompt(),
+                       + config.about(cfg) + _taste() + memory.store.prompt(),
                 tools=tools.anthropic_tools(),
                 messages=msgs,
             ) as stream:

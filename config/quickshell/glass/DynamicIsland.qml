@@ -9,11 +9,14 @@ import Quickshell.Widgets
 //  toast   — всплывашка (Activity): громкость, яркость, тема, скриншот, запись…
 //  идёт запись экрана — в компактном виде слева красная точка с таймером (клик — стоп)
 //  assistant — голосовой ассистент (Super+A): слушаю → распознаю → думаю → отвечаю
+//  clip    — буфер обмена с памятью и полка файлов (Clip, ClipCard): Super+C или брось файл на остров;
+//            пока на полке что-то лежит — в компактном виде чип с числом файлов
 Island {
     id: root
     objectName: "island"
 
     property string mode: "compact"
+    property string screenName: ""          // монитор бара (BarContent); у острова на AOD пусто — буфера там нет
     readonly property var player: Players.active
     readonly property bool hasPlayer: player !== null && (player.trackTitle ?? "") !== ""
 
@@ -48,15 +51,42 @@ Island {
     targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
                : mode === "media" ? Math.max(500, compact.implicitWidth + 30)
                : mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
-               : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30) : compact.implicitWidth + 30
+               : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30)
+               : mode === "clip" ? Math.max(580, compact.implicitWidth + 30) : compact.implicitWidth + 30
     targetHeight: lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
                 : lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
-                : mode === "media" ? 226 : mode === "weather" ? 196 : mode === "calendar" ? 328 : Theme.barHeight
+                : mode === "media" ? 226 : mode === "weather" ? 196 : mode === "calendar" ? 328
+                : mode === "clip" ? (clipLoader.item ? clipLoader.item.implicitHeight : 220) : Theme.barHeight
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
 
+    // ── буфер и полка: открыты на этом мониторе — остров раскрыт в карточку; свернулся — закрыты
+    readonly property bool clipHere: Clip.open && screenName !== "" && Clip.screen === screenName
+    onClipHereChanged: { if (clipHere) mode = "clip"; else if (mode === "clip") mode = "compact"; }
+    onModeChanged: if (mode !== "clip" && clipHere) Clip.close()
+    // позвали Аянами — карточка уступает ей остров
+    Connections {
+        target: Assistant
+        function onShowingChanged() { if (Assistant.showing && Assistant.voice && root.clipHere) Clip.close(); }
+    }
+    // мышь так и не пришла — закрыть: с клавиатуры — когда перестали нажимать, иначе (IPC, чип) — через 8 с
+    Timer {
+        id: kbIdle
+        interval: Clip.keys ? 25000 : 8000
+        running: root.clipHere && !root.hovered && !Clip.dragging && !Clip.busy
+        onTriggered: Clip.close()
+    }
+    Connections {
+        target: Clip
+        function onQueryChanged() { kbIdle.restart(); }
+        function onSelChanged() { kbIdle.restart(); }
+        function onTabChanged() { kbIdle.restart(); }
+    }
+    // файл бросили — дать на него посмотреть, потом свернуться, если мышь ушла
+    Timer { id: afterDrop; interval: 2200; onTriggered: if (!root.hovered && root.mode === "clip") root.mode = "compact" }
+
     // ── сворачивание с задержкой, чтобы не дёргалось
-    Timer { id: collapse; interval: 380; onTriggered: if (!root.hovered) root.mode = "compact" }
+    Timer { id: collapse; interval: 380; onTriggered: if (!root.hovered && !Clip.dragging) root.mode = "compact" }
     Timer { id: openMedia; interval: 140; onTriggered: if (mediaHover.hovered && root.hasPlayer) root.mode = "media" }
     onHoveredChanged: if (!hovered && mode !== "compact") collapse.restart()
 
@@ -229,6 +259,29 @@ Island {
                 anchors.verticalCenter: parent.verticalCenter
                 playing: root.player?.isPlaying ?? false
             }
+        }
+
+        // на полке что-то лежит — чип с числом файлов, клик — полка
+        Rectangle {
+            id: shelfPill
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Clip.files.length > 0 && root.screenName !== ""
+            width: shelfRow.implicitWidth + 18; height: 26; radius: 13
+            readonly property color ink: Theme.legible(Theme.secondary, Theme.surface)
+            color: Qt.alpha(ink, shelfMouse.containsMouse ? 0.3 : 0.16)
+            Behavior on color { ColorAnimation { duration: 160 } }
+            Row {
+                id: shelfRow
+                anchors.centerIn: parent
+                spacing: 5
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "inventory_2"; size: 16; fill: 1; color: shelfPill.ink }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Clip.files.length
+                    size: 13; weight: 700; color: shelfPill.ink; elide: Text.ElideNone
+                }
+            }
+            MouseArea { id: shelfMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Clip.show("shelf", false, root.screenName) }
         }
     }
 
@@ -423,6 +476,17 @@ Island {
         sourceComponent: WeatherCard { now: clock.date }
     }
     Loader {
+        id: clipLoader
+        anchors.fill: parent
+        active: root.mode === "clip" || opacity > 0
+        focus: root.mode === "clip"
+        opacity: root.mode === "clip" ? 1 : 0
+        scale: root.mode === "clip" ? 1 : 0.94
+        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "clip" ? 320 : 160 } }
+        Behavior on scale { Anim { kind: "spatial" } }
+        sourceComponent: ClipCard {}
+    }
+    Loader {
         anchors.fill: parent
         active: root.mode === "calendar" || opacity > 0
         opacity: root.mode === "calendar" ? 1 : 0
@@ -430,5 +494,27 @@ Island {
         Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "calendar" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: CalendarCard { now: clock.date }
+    }
+
+    // ───────────── бросили файл или текст на остров ─────────────
+    // файлы — на полку, текст — в буфер закреплённым. Свои плитки полки (drag.source) не принимаем
+    DropArea {
+        anchors.fill: parent
+        enabled: root.screenName !== ""
+        onEntered: drag => {
+            if (drag.source || !(drag.hasUrls || drag.hasText)) { drag.accepted = false; return; }
+            drag.accept(Qt.CopyAction);
+            Clip.dragging = true;
+            const want = drag.hasUrls ? "shelf" : "clip";
+            if (!root.clipHere || Clip.tab !== want) Clip.show(want, false, root.screenName);
+        }
+        onExited: { Clip.dragging = false; collapse.restart(); }
+        onDropped: drop => {
+            Clip.dragging = false;
+            if (drop.hasUrls) Clip.addFiles(drop.urls);
+            else if (drop.hasText) Clip.addText(drop.text);
+            drop.accept(Qt.CopyAction);
+            afterDrop.restart();
+        }
     }
 }

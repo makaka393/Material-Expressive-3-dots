@@ -17,13 +17,37 @@ PanelWindow {
 
     WlrLayershell.namespace: "quickshell-bar"
     WlrLayershell.layer: WlrLayer.Top
-    // клавиатура бару нужна только пока вводишь пароль от Wi-Fi в шторке
-    WlrLayershell.keyboardFocus: Net.typing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // клавиатура бару нужна, пока вводишь пароль от Wi-Fi в шторке и пока буфер открыт с клавиатуры (Super+C)
+    WlrLayershell.keyboardFocus: Clip.open && Clip.keys && bar.screen && Clip.screen === bar.screen.name ? WlrKeyboardFocus.Exclusive
+                               : Net.typing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
         Region { item: content.leftGroup }
         Region { item: content.centerGroup }
+        Region { item: content.bubbleGroup }
         Region { item: content.rightGroup }
+    }
+
+    // буфер открыт с клавиатуры (Super+C), клавиатура у острова: клик мимо него — закрыть, как у лаунчера,
+    // иначе текст, набранный в окне, ушёл бы в поиск буфера. Прозрачный слой над окнами, остров в нём вырезан
+    PanelWindow {
+        screen: bar.screen
+        visible: Clip.open && Clip.keys && bar.screen !== null && Clip.screen === bar.screen.name
+        anchors { top: true; bottom: true; left: true; right: true }
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        WlrLayershell.namespace: "quickshell-scrim"           // без блюра и без анимации появления
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region {
+            item: catchAll
+            Region {
+                x: content.centerGroup.x; y: content.centerGroup.y
+                width: content.centerGroup.width; height: content.centerGroup.height
+                intersection: Intersection.Subtract
+            }
+        }
+        MouseArea { id: catchAll; anchors.fill: parent; onPressed: Clip.close() }
     }
 
     BarContent {

@@ -73,6 +73,26 @@ class Vad:
         return loud
 
 
+def voiced(audio) -> float:
+    """Доля громких кадров с основным тоном 70–400 Гц — звонкость. «Аянами» — сплошь гласные и сонорные: синтез
+    5 голосами — 0,73–1,0 (в белом шуме 5 дБ — от 0,75); щелчки, шорох, стук — 0–0,33. Автокорреляция кадров
+    через БПФ, ~1 мс на кусочек."""
+    x = np.asarray(audio, dtype=np.float64)
+    n = len(x) // FRAME
+    if not n:
+        return 0.0
+    fr = x[:n * FRAME].reshape(n, FRAME)
+    fr = fr - fr.mean(1, keepdims=True)
+    rms = np.sqrt((fr ** 2).mean(1))
+    fr = fr[rms > max(rms.max() * 0.25, 1e-6)]
+    if not len(fr):
+        return 0.0
+    ac = np.fft.irfft(np.abs(np.fft.rfft(fr, 2 * FRAME)) ** 2)[:, :FRAME]
+    lo, hi = RATE // 400, RATE // 70
+    r = ac[:, lo:hi] / (ac[:, :1] + 1e-12) * FRAME / (FRAME - np.arange(lo, hi))
+    return float((r.max(1) > 0.5).mean())
+
+
 async def record_utterance(source, on_level, max_wait=6.0, max_len=30.0, tail=2.0, frames=None, min_level=450.0,
                            on_partial=None):
     """Ждёт начала речи (до max_wait с) и пишет до паузы tail с (настройка «пауза в конце фразы»: при 0,75 с
@@ -161,10 +181,12 @@ class Whisper:
                         await asyncio.sleep(0.25)
             raise RuntimeError("whisper-server не ответил")
 
-    async def transcribe(self, cfg, audio, prompt=None) -> str:
-        """prompt — подсказка Whisper (имя, пока ассистент говорит: в смеси двух голосов он иначе слышит только её)."""
+    async def transcribe(self, cfg, audio, prompt=None, probs=None) -> str:
+        """prompt — подсказка Whisper (имя, пока ассистент говорит: в смеси двух голосов он иначе слышит только её).
+        probs — список: в него лягут (кусочек слова, вероятность) — по ним видно, уверен ли Whisper (name_conf)."""
         await self.ensure(cfg)
-        data = {"response_format": "json", "temperature": "0.0", "language": cfg["language"]}
+        data = {"response_format": "json" if probs is None else "verbose_json", "temperature": "0.0",
+                "language": cfg["language"]}
         if prompt:
             data["prompt"] = prompt
         async with httpx2.AsyncClient(timeout=30) as http:
@@ -172,7 +194,11 @@ class Whisper:
                                 files={"file": ("speech.wav", to_wav(audio), "audio/wav")}, data=data)
             r.raise_for_status()
         self.used = time.monotonic()
-        text = clean(r.json().get("text", ""))
+        body = r.json()
+        if probs is not None:
+            probs.extend((w.get("word", ""), float(w.get("probability", 0.0)))
+                         for s in body.get("segments", []) for w in s.get("words", []))
+        text = clean(body.get("text", ""))
         if leaked(text, prompt):
             print(f"whisper: подсказка вместо речи — «{text}»", flush=True)
             return ""

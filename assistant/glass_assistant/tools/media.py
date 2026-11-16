@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from .. import activity, config, journal
+from .. import activity, config, journal, taste
 from . import base, register
 from .base import Result, Tool
 
@@ -50,9 +50,15 @@ GENERIC = re.compile(
     r"епта|ептыть|бля|блять|блин|нахуй|говорю|сказал|же|давай|плиз|пожалуйста|уже|короче|слышь|эй)")
 
 
+# жанры (taste.GENRE_WORDS) — только целым словом: «металл» — общий запрос, а «металлику» — Metallica
+GENRE = re.compile(r"метал|металл|металла|металлом|тяжел\w*|тяжеляк\w*|инди|панк|панка|панком|трэп|треп|трэпа|"
+                   r"фонк|техно|эмбиент|хардкор|альтернатив\w*|постпанк|пост|электроника|электронику")
+
+
 def generic(query: str) -> bool:
     words = re.findall(r"[\w]+", query.lower().replace("ё", "е"))
-    return bool(words) and all(GENERIC.fullmatch(w) or GENERIC.match(w) and len(w) > 3 for w in words)
+    return bool(words) and all(GENERIC.fullmatch(w) or GENRE.fullmatch(w) or GENERIC.match(w) and len(w) > 3
+                               for w in words)
 
 
 def searched(rows: list) -> list:
@@ -67,14 +73,22 @@ def searched(rows: list) -> list:
     return [name[k] for k in sorted(count, key=count.get, reverse=True)]
 
 
-async def favorites():
-    """Музыка без названия — только своё: треки, которые он дольше всего слушал (история музыки), и то, что сам
-    называл (журнал); чем дольше слушал или чаще просил — тем вероятнее. Дальше Spotify сам продолжит похожим.
-    «Любимые треки» и плейлисты через MPRIS Spotify не открывает, а Web API без входа их не видит.
+async def favorites(text: str = ""):
+    """Музыка без названия — только своё: лайки Spotify (taste.py, свежие весомее), треки, которые он дольше всего
+    слушал (история музыки), и то, что сам называл (журнал); чем дольше слушал или чаще просил — тем вероятнее.
+    Дальше Spotify сам продолжит похожим. «Любимые треки» целиком через MPRIS Spotify не открывает — включаем
+    один из них. Сказан жанр («включи рэп», «что-нибудь тяжёлое») — только лайки этого жанра.
     Ничего своего ещё нет — продолжить то, что на паузе (это и есть его плейлист)."""
     now = time.time()
-    pool = [(t["uri"], t["name"], t["sec"]) for t in favorite_tracks(activity.music.rows(now - 30 * 86400, now))]
-    pool += [(None, q, 180.0) for q in searched(journal.store.tail(2000))[:FAV_TOP]]
+    try:
+        liked = await asyncio.to_thread(taste.store.pool, text)
+    except Exception as e:
+        print("лайки:", repr(e), flush=True)
+        liked = []
+    pool = list(liked)
+    if not taste.genres_of(text) or not liked:
+        pool += [(t["uri"], t["name"], t["sec"] * 3) for t in favorite_tracks(activity.music.rows(now - 30 * 86400, now))]
+        pool += [(None, q, 600.0) for q in searched(journal.store.tail(2000))[:FAV_TOP]]
     if not pool:
         r = await media({"action": "play"})
         return Result(r.ok, "Продолжаю, что играло" if r.ok else r.show, r.say)
@@ -215,12 +229,15 @@ async def search(query, kind):
 # ── без ключей Spotify: Spotify ID исполнителя, альбома, трека — из Wikidata (P1902, P2205, P2207).
 #    Есть почти у всех известных исполнителей («Металлика», «Кино») и у многих треков. Найденное — в кэш.
 WD = "https://www.wikidata.org/w/api.php"
+# Wikimedia требует в User-Agent, как связаться: без этого — 403 «Please respect our robot policy», и проверка
+# на болгарское молча пропускала всё (2026-10-27)
+UA = "glass-assistant/1.0 (https://github.com/makaka393/glass-dots; personal desktop assistant) httpx"
 PROPS = {"artist": "P1902", "album": "P2205", "track": "P2207"}
 CACHE = config.DATA / "music-cache.json"
 
 
 async def _wd_get(params):
-    async with httpx2.AsyncClient(timeout=6, headers={"User-Agent": "glass-assistant/1.0 (personal desktop assistant)"}) as http:
+    async with httpx2.AsyncClient(timeout=6, headers={"User-Agent": UA}) as http:
         r = await http.get(WD, params={**params, "format": "json"})
         r.raise_for_status()
         return r.json()
@@ -311,8 +328,8 @@ NO_BG = Result(False, "Болгарское не включаю", "Болгар�
 
 async def play_music(args):
     query = args["query"].strip()
-    if generic(query):                       # «включи крутой рэп» — без названия: только своё
-        return await favorites()
+    if generic(query):                       # «включи крутой рэп» — без названия: только своё, жанр — из запроса
+        return await favorites(query)
     return await _play(query, args.get("kind"))
 
 
@@ -320,6 +337,20 @@ async def _play(query, kind):
     if _bulgarian_text(query):
         return NO_BG
     kind = kind if kind in ("artist", "album", "playlist", "track") else "any"
+    # своё — по ссылке из лайков, без поиска: Whisper пишет «Гон Флад», а Spotify по кириллице находит FYRE
+    try:
+        own = await asyncio.to_thread(taste.store.find, query, kind)
+        named = None if own else await asyncio.to_thread(taste.store.name, query)
+    except Exception as e:
+        print("лайки:", repr(e), flush=True)
+        own = named = None
+    if own:
+        if not await _spotify_running():
+            return Result(False, "Spotify не запустился", "Spotify не запустился.")
+        await base.sh("playerctl", "-p", "spotify", "open", own["uri"])
+        return Result(True, f"Включаю {own['name']}" + (f" — {own['by']}" if own["by"] else ""))
+    if named and kind in ("artist", "any"):  # «янг треппа» → YUNG TRAPPA: так его найдёт и Spotify
+        query, kind = named, "artist"
     if os.environ.get("SPOTIFY_CLIENT_ID") and os.environ.get("SPOTIFY_CLIENT_SECRET"):
         found = await search(query, kind if kind != "any" else "track")
         if not found:

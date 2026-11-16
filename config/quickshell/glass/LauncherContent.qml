@@ -537,12 +537,7 @@ Item {
                                 Label {
                                     width: parent.width
                                     text: !Assistant.online ? I18n.t("служба не запущена", "service is not running")
-                                        : aiCard.mine && Assistant.backend === "local" ? I18n.t("локальная модель · Gemma 4", "local model · Gemma 4")
-                                        : aiCard.mine && Assistant.backend === "claude" ? aiCard.claudeName
-                                        : aiCard.toClaude && Assistant.cfg.backend !== "local"
-                                            ? (Assistant.hasKey ? aiCard.claudeName : I18n.t("нет ключа Claude — ответит локальная модель", "no Claude key — the local model will answer"))
-                                        : Assistant.cfg.backend === "claude" ? aiCard.claudeName
-                                        : I18n.t("локальная модель · «??» — спросить Claude", "local model · “??” — ask Claude")
+                                        : I18n.t("локальная модель · Gemma 4", "local model · Gemma 4")
                                     size: 11; color: Qt.alpha(Theme.tertiaryContainerFg, 0.7)
                                 }
                             }
@@ -582,7 +577,7 @@ Item {
                             width: parent.width
                             visible: !aiCard.mine || aiCard.working
                             text: aiCard.working ? I18n.t("Думаю…", "Thinking…")
-                                : row.modelData.title !== "" ? I18n.t("Enter — спросить. Голосом — Super+A, у Claude — Super+Alt+A", "Enter — ask. By voice — Super+A, Claude — Super+Alt+A")
+                                : row.modelData.title !== "" ? I18n.t("Enter — спросить. Голосом — Super+A", "Enter — ask. By voice — Super+A")
                                 : I18n.t("Напиши вопрос после «?». Голосом — Super+A", "Type a question after “?”. By voice — Super+A")
                             size: 13; weight: 450
                             wrapMode: Text.Wrap; elide: Text.ElideNone

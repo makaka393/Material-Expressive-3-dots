@@ -135,10 +135,13 @@ class MorningTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(morning, "weather", weather):
             m = morning.Morning(state)
             first = await m.text(datetime(2026, 10, 27, 8, 30), [], "Рома")
+            unsaid = await m.text(datetime(2026, 10, 27, 8, 40), [], "Рома")    # не прозвучала — ещё раз
+            m.done(datetime(2026, 10, 27, 8, 40))
             again = await m.text(datetime(2026, 10, 27, 9, 0), [], "Рома")
             evening = await morning.Morning(tmp() / "m.json").text(datetime(2026, 10, 27, 20, 0), [], "Рома")
         self.assertIn("Доброе утро", first)
         self.assertIn("9°", first)
+        self.assertEqual(unsaid, first)
         self.assertIsNone(again)
         self.assertIsNone(evening)
 
@@ -167,6 +170,9 @@ class HelloTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(p.stop)
         self.d = Daemon()
         self.d.voice.say = AsyncMock()
+        p = patch.object(morning.store, "done")
+        self.done = p.start()
+        self.addCleanup(p.stop)
 
     async def test_morning_spoken_and_shown(self):
         qs = AsyncMock(return_value="")
@@ -176,6 +182,16 @@ class HelloTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(text.await_args.args[2], "Рома")
         qs.assert_awaited_once_with("island", "toast", "wb_twilight", "Доброе утро", "Доброе утро, Рома.")
         self.d.voice.say.assert_awaited_once()
+        self.done.assert_called_once()
+
+    async def test_spoken_when_island_unreachable(self):
+        # 2026-10-27: qs ipc не нашёл оболочку — исключение на тосте глушило и голос, а день уже был отмечен
+        qs = AsyncMock(side_effect=RuntimeError("No running instances"))
+        with patch("glass_assistant.daemon.base.qs", qs), \
+             patch.object(morning.store, "text", AsyncMock(return_value="Доброе утро.")):
+            await self.d.morning_hello()
+        self.d.voice.say.assert_awaited_once()
+        self.done.assert_called_once()
 
     async def test_silent_while_gaming(self):
         from glass_assistant import games

@@ -88,7 +88,8 @@ PanelWindow {
         [/hotkeys/, "Эта шпаргалка", "This cheat sheet"], [/settings toggle/, "Настройки оболочки", "Shell settings"],
         [/screenshot\.sh region/, "Скриншот области", "Screenshot: region"], [/screenshot\.sh pretty/, "Скриншот в рамке", "Screenshot: framed"],
         [/screenshot\.sh full/, "Скриншот экрана", "Screenshot: screen"], [/screenshot\.sh lens/, "Область в Google Lens", "Region to Google Lens"],
-        [/record\.sh/, "Запись экрана", "Screen recording"], [/aod /, "Always On Display", "Always On Display"]
+        [/record\.sh/, "Запись экрана", "Screen recording"], [/aod /, "Always On Display", "Always On Display"],
+        [/clip toggle/, "Буфер обмена и полка", "Clipboard & shelf"]
     ]
     readonly property var arrows: ({ l: "←", r: "→", u: "↑", d: "↓" })
 

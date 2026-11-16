@@ -73,3 +73,12 @@ class WindowRulesTest(unittest.TestCase):
         self.assertEqual(match("перекинь окно на пятый"), ("window", {"action": "move", "workspace": 5}))
         self.assertIsNone(match("перекинь деньги на карту"))
 
+
+
+class MovieIntentTest(unittest.TestCase):
+    def test_movie_phrases(self):
+        from glass_assistant.intents import match
+        for q in ("режим кино", "Включи режим кино", "не мешай", "отключись", "помолчи пока", "замолчи"):
+            self.assertEqual(match(q), ("movie", {}), q)
+        for q in ("выключи компьютер", "включи кино", "выключи звук"):
+            self.assertNotEqual((match(q) or ("",))[0], "movie", q)

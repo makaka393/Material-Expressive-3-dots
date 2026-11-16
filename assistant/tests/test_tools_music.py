@@ -49,7 +49,7 @@ class MusicTest(unittest.IsolatedAsyncioTestCase):
         wd = AsyncMock(return_value={"uri": "spotify:artist:2ye2", "name": "Metallica", "by": ""})
         with patch.dict(os.environ, {}, clear=True), patch.object(media, "wikidata", wd):
             r = await tools.run("play_music", {"query": "Металлика", "kind": "artist"})
-        wd.assert_awaited_once_with("Металлика", "artist")
+        wd.assert_awaited_once_with("Metallica", "artist")       # его исполнитель — как пишут в Spotify (taste.ARTISTS)
         self.assertIn(("playerctl", "-p", "spotify", "open", "spotify:artist:2ye2"), self.calls)
         self.assertEqual(r.show, "Включаю Metallica")
 

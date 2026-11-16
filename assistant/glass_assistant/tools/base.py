@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 from dataclasses import dataclass
@@ -29,7 +30,9 @@ class Tool:
 def session_env() -> dict:
     """Окружение для команд с переменными сессии Hyprland. Служба стартует при входе вместе с Hyprland — раньше,
     чем он передаёт их systemd («HYPRLAND_INSTANCE_SIGNATURE not set!»), а после перезапуска Hyprland они
-    устаревают. Поэтому сокеты ищем сами: самый свежий $XDG_RUNTIME_DIR/hypr/*/.socket.sock и wayland-N."""
+    устаревают. Поэтому сокеты ищем сами: самый свежий $XDG_RUNTIME_DIR/hypr/*/.socket.sock и wayland-N — только
+    сокет композитора (рядом его wayland-N.lock): самым свежим бывает wayland-1-awww-daemon.sock обоев, и qs ipc
+    с ним не находил оболочку (утренняя сводка 2026-10-27 упала на тосте и не прозвучала)."""
     env = dict(os.environ)
     run = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     sig = env.get("HYPRLAND_INSTANCE_SIGNATURE")
@@ -39,8 +42,8 @@ def session_env() -> dict:
         if live:
             env["HYPRLAND_INSTANCE_SIGNATURE"] = live[0].name
     if not env.get("WAYLAND_DISPLAY") or not (run / env["WAYLAND_DISPLAY"]).exists():
-        socks = sorted((w for w in run.glob("wayland-*") if not w.name.endswith(".lock")),
-                       key=lambda w: w.stat().st_mtime, reverse=True)
+        socks = sorted((w for w in run.glob("wayland-*") if re.fullmatch(r"wayland-\d+", w.name)
+                        and (run / f"{w.name}.lock").exists()), key=lambda w: w.stat().st_mtime, reverse=True)
         if socks:
             env["WAYLAND_DISPLAY"] = socks[0].name
     env.setdefault("XDG_RUNTIME_DIR", str(run))

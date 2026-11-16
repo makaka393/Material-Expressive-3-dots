@@ -559,6 +559,52 @@ class NameHeardTest(unittest.TestCase):
         for t in ("Поехали.", "Аня на нём.", "получили это нет."):
             self.assertFalse(unsure(t), t)
 
+    def test_name_conf(self):
+        # вероятности из whisper-server (verbose_json, 2026-10-27): синтез «Аянами» и щелчки/стук с той же подсказкой
+        from glass_assistant.daemon import UNSURE_CONF, name_conf
+        w = config.wake_words(config.DEFAULTS)
+        real = [[(" А", 0.85), ("ян", 0.52), ("ами", 1.0), (".", 0.56)],
+                [(" Ай", 0.7), ("лян", 0.4), ("ами", 0.8), (".", 0.5)],
+                [(" Так", 0.9), (",", 0.8), (" А", 0.8), ("ян", 0.9), ("ами", 0.99)]]
+        noise = [[(" А", 0.28), ("ян", 0.34), ("ами", 0.51), ("!", 0.62)],
+                 [(" А", 0.29), ("ян", 0.35), ("ами", 0.58), ("!", 0.63)],
+                 [(" А", 0.22), ("ян", 0.16), ("ами", 0.57), ("!", 0.62)]]
+        for p in real:
+            self.assertGreaterEqual(name_conf(p, w), UNSURE_CONF, p)
+        for p in noise:
+            self.assertLess(name_conf(p, w), UNSURE_CONF, p)
+        self.assertEqual(name_conf([(" Спасибо", 0.95), ("!", 0.7)], w), 0.0)
+        self.assertEqual(name_conf([], w), 0.0)
+
+
+class SaysNameTest(unittest.IsolatedAsyncioTestCase):
+    """Без подсказки Whisper пишет пустоту или «Спасибо.» и на настоящем имени, и на стуке: решает уверенность."""
+
+    async def test_unsure_plain_needs_confident_name(self):
+        import numpy as np
+        from glass_assistant import daemon
+        from glass_assistant.daemon import Daemon
+        clips = Path(tempfile.mkdtemp())
+        p = patch.object(daemon, "CLIPS", clips)
+        p.start()
+        self.addCleanup(p.stop)
+        d = Daemon()
+        d.whisper.transcribe = AsyncMock(return_value="")
+        w = config.wake_words(config.DEFAULTS)
+        t = np.arange(16000) / 16000
+        vowel = (3000 * np.sin(2 * np.pi * 180 * t) + 1500 * np.sin(2 * np.pi * 360 * t)).astype(np.int16)   # «а-а»
+        hiss = np.random.default_rng(0).normal(0, 3000, 16000).astype(np.int16)
+        self.assertFalse(await d._says_name(config.DEFAULTS, vowel, w, 2800.0, config.NEAR_MIC, 0.33))  # 08:09 стук
+        self.assertTrue(await d._says_name(config.DEFAULTS, vowel, w, 2800.0, config.NEAR_MIC, 0.8))
+        self.assertFalse(await d._says_name(config.DEFAULTS, hiss, w, 2800.0, config.NEAR_MIC, 0.92))   # уверен на шипении
+        self.assertFalse(await d._says_name(config.DEFAULTS, vowel, w, 600.0, config.NEAR_MIC, 0.9))    # тихо
+        d.whisper.transcribe = AsyncMock(return_value="А я нами.")
+        self.assertTrue(await d._says_name(config.DEFAULTS, hiss, w, 600.0, config.NEAR_MIC, 0.0))
+        names = sorted(f.name for f in clips.glob("*.wav"))
+        self.assertEqual(len(names), 4)                   # спорные громкие и ясный — на разбор; тихий — нет
+        self.assertEqual(sum("-woke-" in n for n in names), 1)
+        self.assertEqual(sum("-name-" in n for n in names), 1)
+
 
 class WakeListenTest(unittest.IsolatedAsyncioTestCase):
     """Имя ловится по короткой паузе (0,7 с), а не после «паузы в конце фразы»; вопрос дослушивается."""
@@ -574,13 +620,13 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.heard = []                                  # что «распознал» Whisper — по очереди
         self.lens = []
 
-        async def transcribe(cfg, audio, prompt=None):
+        async def transcribe(cfg, audio, prompt=None, probs=None):
             self.lens.append(len(audio))
             return self.heard.pop(0) if self.heard else ""
         self.d.whisper.transcribe = transcribe
 
         self.plain = True                                  # проверка без подсказки: имя там есть
-        async def says_name(cfg, audio, words, peak=0.0, source=None):
+        async def says_name(cfg, audio, words, peak=0.0, source=None, conf=0.0):
             return self.plain
         self.d._says_name = says_name
 

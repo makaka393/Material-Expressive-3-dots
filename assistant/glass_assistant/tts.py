@@ -10,11 +10,13 @@ import os
 import re
 import time
 
-from . import config
+from . import config, studio
 from .numbers import spoken
 
 STUDIO_RATE = 24000              # VoiceStudio: pcm — 24 кГц, 16 бит, моно
 STUDIO_BACKOFF = 60.0            # с — после отказа VoiceStudio столько не трогаем
+STUDIO_PACE = 0.9                # голоса VoiceStudio — неспешно (просьба пользователя); «скорость» в настройках — поверх
+STUDIO_PACE_OF = {"alice": 0.78} # образец Алисы быстрый: при 0,9 фраза на треть короче, чем у остальных
 
 
 def _post(url, json, timeout):
@@ -166,16 +168,17 @@ class Voice:
         дольше studio_timeout — эта фраза голосом Silero, и минуту не стучимся (ответ не должен замолкать)."""
         import numpy as np
         from scipy.signal import resample_poly
-        _, tone, speed, height = voice
-        silero = ("xenia",) + voice[1:]
+        vid, tone, speed, height = voice
+        info = config.VOICES.get(vid) or config.VOICES["studio"]
+        silero = ("xenia" if info.female else "aidar",) + voice[1:]
         if time.monotonic() < self.studio_down:
             return self._synth_silero(text, silero)
         cfg = config.load()
         _, rate = prosody(tone, speed, height)
         try:
             r = _post(cfg["studio_url"].rstrip("/") + "/v1/audio/speech", json={
-                "model": cfg["studio_model"], "input": text, "voice": cfg["studio_voice"], "response_format": "pcm",
-                "language": "ru", "speed": rate / 100}, timeout=cfg["studio_timeout"])
+                "model": cfg["studio_model"], "input": text, "voice": info.model or cfg["studio_voice"],
+                "response_format": "pcm", "language": "ru", "speed": STUDIO_PACE_OF.get(vid, STUDIO_PACE) * rate / 100}, timeout=cfg["studio_timeout"])
             r.raise_for_status()
             pcm = np.frombuffer(r.content, dtype="<i2").astype(np.float32) / 32768.0
             if not len(pcm):
@@ -183,9 +186,14 @@ class Voice:
         except Exception as e:
             print("tts: VoiceStudio:", repr(e)[:160], flush=True)
             self.studio_down = time.monotonic() + STUDIO_BACKOFF
+            # не запущен или не прогрет — поднять и прогреть в фоне; готов — сразу снова голосом студии
+            studio.store.kick(cfg, studio.profiles(info.model), on_ready=self._studio_ready)
             return self._synth_silero(text, silero)
         audio = resample_poly(pcm, RATE // 8000, STUDIO_RATE // 8000).astype(np.float32)
         return shape(audio, tone).tobytes()
+
+    def _studio_ready(self):
+        self.studio_down = 0.0
 
     def _synth_silero(self, text, voice):
         speaker, tone, speed, height = voice

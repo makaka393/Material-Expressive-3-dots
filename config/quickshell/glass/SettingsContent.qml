@@ -277,7 +277,8 @@ Item {
                     text: (vc.modelData.female ? I18n.t("женский", "female") : I18n.t("мужской", "male"))
                           + (vc.modelData.accent === "us" ? I18n.t(" · американский", " · American")
                              : vc.modelData.accent === "uk" ? I18n.t(" · британский", " · British")
-                             : vc.modelData.accent === "scot" ? I18n.t(" · шотландский", " · Scottish") : "") }
+                             : vc.modelData.accent === "scot" ? I18n.t(" · шотландский", " · Scottish")
+                             : vc.modelData.accent === "studio" ? I18n.t(" · студия", " · studio") : "") }
         }
         MouseArea { id: vcMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: { Assistant.cfg.voice = vc.modelData.id; root.voiceDone(); } }
@@ -910,8 +911,8 @@ Item {
                 spacing: 4
                 Label { text: Assistant.name; size: 26; weight: 750; elide: Text.ElideNone }
                 Label { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; size: 14; color: Theme.fgVariant
-                        text: I18n.t("Позови «Аянами» или нажми Super+A — голосом, Super+Space и «?» — текстом. Отвечает локальная модель; «морковь» в начале фразы, «??» или Super+Alt+A — Claude.",
-                                     "Say “Ayanami” or press Super+A to talk, Super+Space then “?” to type. A local model answers; start with “morkov”, type “??” or press Super+Alt+A for Claude.") }
+                        text: I18n.t("Позови «Аянами» или нажми Super+A — голосом, Super+Space и «?» — текстом. Отвечает локальная модель Gemma прямо на этом компьютере.",
+                                     "Say “Ayanami” or press Super+A to talk, Super+Space then “?” to type. A local Gemma model answers right on this computer.") }
             }
 
             // ── главный тумблер: Вега вообще включена
@@ -957,8 +958,7 @@ Item {
                     anchors { left: asIcon.right; leftMargin: 12; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
                     Label { width: parent.width; size: 14; weight: 700; color: Assistant.online && Assistant.hasKey ? Theme.primaryContainerFg : Theme.fg
                             text: !Assistant.online ? I18n.t("Служба не запущена", "Service is not running")
-                                : Assistant.hasKey ? I18n.t("Работает · Claude подключён", "Running · Claude connected")
-                                : I18n.t("Работает · без ключа Claude — отвечает локальная модель", "Running · no Claude key — the local model answers") }
+                                : I18n.t("Работает · Gemma 4 на этом компьютере", "Running · Gemma 4 on this computer") }
                     Label { width: parent.width; size: 12; color: Assistant.online && Assistant.hasKey ? Qt.alpha(Theme.primaryContainerFg, 0.75) : Theme.fgVariant
                             text: !Assistant.online ? "systemctl --user start glass-assistant"
                                 : I18n.t("Ключ: ~/.config/glass/assistant.env → ANTHROPIC_API_KEY=…", "Key: ~/.config/glass/assistant.env → ANTHROPIC_API_KEY=…") }
@@ -1046,24 +1046,6 @@ Item {
                         y: 6
                         width: parent.width
                         spacing: 10
-                        Label { text: I18n.t("Модель Claude", "Claude model"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
-                        TunerChoice {
-                            width: parent.width
-                            options: [{ id: "claude-opus-5-5", icon: "psychology", t: "Opus 5.5" },
-                                      { id: "claude-sonnet-5-5", icon: "bolt", t: "Sonnet 5.5" },
-                                      { id: "claude-haiku-5-5", icon: "speed", t: "Haiku 5.5" }]
-                            current: Assistant.cfg.model
-                            onPicked: v => Assistant.cfg.model = v
-                        }
-                        Label { topPadding: 6; text: I18n.t("Где думать", "Where to think"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
-                        TunerChoice {
-                            width: parent.width
-                            options: [{ id: "auto", icon: "auto_mode", t: I18n.t("Локально + Claude по слову", "Local + Claude on cue") },
-                                      { id: "claude", icon: "cloud", t: I18n.t("Всегда Claude", "Always Claude") },
-                                      { id: "local", icon: "memory", t: I18n.t("Только локально", "Local only") }]
-                            current: Assistant.cfg.backend
-                            onPicked: v => Assistant.cfg.backend = v
-                        }
                         // сколько тишины — конец фразы: коротко — быстрее отвечает, длинно — не обрывает на раздумье
                         Label { topPadding: 6; text: I18n.t("Пауза в конце фразы", "Pause before I stop listening"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
                         TunerChoice {
@@ -1091,11 +1073,11 @@ Item {
             id: vcPane
             anchors.fill: parent
             readonly property int wantHeight: Math.ceil(vcCol.y + vcCol.height + 48)
-            // какие голоса показаны: при открытии — язык текущего голоса
-            property string lang: "ru"
+            // какие голоса показаны: женские или мужские; при открытии — как у текущего голоса
+            property string lang: "f"
             Connections {
                 target: asPage
-                function onVoiceOpenChanged() { if (asPage.voiceOpen) vcPane.lang = Assistant.voiceInfo(Assistant.cfg.voice).lang; }
+                function onVoiceOpenChanged() { if (asPage.voiceOpen) vcPane.lang = Assistant.voiceInfo(Assistant.cfg.voice).female ? "f" : "m"; }
             }
             opacity: asPage.voiceOpen ? 1 : 0
             visible: opacity > 0.01
@@ -1119,25 +1101,25 @@ Item {
                         Label { anchors.verticalCenter: parent.verticalCenter; text: I18n.t("Голос", "Voice"); size: 26; weight: 750; elide: Text.ElideNone }
                     }
                     Label { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; size: 14; color: Theme.fgVariant
-                            text: I18n.t("Как звучит " + Assistant.name + ". Нажми на голос — сразу услышишь. С английским голосом она отвечает по-английски.",
-                                         "How " + Assistant.name + " sounds. Tap a voice to hear it. With an English voice she answers in English.") }
+                            text: I18n.t("Как звучит " + Assistant.name + ". Нажми на голос — сразу услышишь. Голоса студии — из VoiceStudio: он должен быть запущен, иначе звучит Шёлк.",
+                                         "How " + Assistant.name + " sounds. Tap a voice to hear it. Studio voices come from VoiceStudio: keep it running, otherwise Silk speaks.") }
                 }
                 Column {
                     id: vcCol
                     anchors { top: vcHead.bottom; topMargin: 18; left: parent.left; right: parent.right }
                     spacing: 10
-                    // язык голосов: русские или английские — под ним только голоса этого языка
+                    // женские или мужские — под выбором только они
                     TunerChoice {
                         width: parent.width
-                        options: [{ id: "ru", icon: "translate", t: I18n.t("Русские", "Russian") },
-                                  { id: "en", icon: "language", t: "English" }]
+                        options: [{ id: "f", icon: "face_3", t: I18n.t("Женские", "Female") },
+                                  { id: "m", icon: "face_6", t: I18n.t("Мужские", "Male") }]
                         current: vcPane.lang
                         onPicked: v => vcPane.lang = v
                     }
                     Flow {
                         id: vcGrid
                         width: parent.width; spacing: 10
-                        Repeater { model: Assistant.voices.filter(v => v.lang === vcPane.lang); VoiceCard {} }
+                        Repeater { model: Assistant.voices.filter(v => v.female === (vcPane.lang === "f")); VoiceCard {} }
                     }
 
                     // ── тон, скорость, высота — как в Siri: превью звучит прямо на ходу

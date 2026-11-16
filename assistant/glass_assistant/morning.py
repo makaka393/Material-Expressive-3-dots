@@ -33,19 +33,14 @@ class Morning:
         self.path = Path(path)
 
     async def text(self, now: datetime, items: list, name: str) -> str | None:
-        """Сводка или None: не утро или сегодня уже было."""
+        """Сводка или None: не утро или сегодня уже было. Отметка «было» — done(), когда сводка прозвучала:
+        раньше день отмечался заранее, и упавшая на полпути сводка (2026-10-27) пропадала до завтра."""
         if not 5 <= now.hour < 12:
             return None
-        day = now.date().isoformat()
         try:
-            if json.loads(self.path.read_text()).get("day") == day:
+            if json.loads(self.path.read_text()).get("day") == now.date().isoformat():
                 return None
         except (OSError, ValueError):
-            pass
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"day": day}))
-        except OSError:
             pass
         parts = [f"Доброе утро{', ' + name if name else ''}."]
         w = await weather()
@@ -60,6 +55,13 @@ class Morning:
         if music:
             parts.append(music)
         return " ".join(parts)
+
+    def done(self, now: datetime):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"day": now.date().isoformat()}))
+        except OSError:
+            pass
 
 
 def user_name(cfg) -> str:

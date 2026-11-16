@@ -42,12 +42,12 @@ from datetime import datetime
 import httpx2
 import numpy as np
 
-from . import activity, chime, config, feedback, games, housekeeping, lessons, morning
+from . import activity, chime, config, feedback, games, housekeeping, lessons, morning, studio
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import route, sound, wake
-from .tools import base, power, timers
-from .stt import Mic, Vad, Whisper, record_utterance, FRAME, PARTIAL_EVERY, RATE
+from .tools import base, movie, power, timers
+from .stt import Mic, Vad, Whisper, record_utterance, to_wav, voiced, FRAME, PARTIAL_EVERY, RATE
 from .tts import Sentences, Voice
 
 
@@ -253,7 +253,8 @@ class Daemon:
             try:
                 await self.local_brain.answer(r.text, v, delta, action)
             except (RuntimeError, httpx2.HTTPError) as e:
-                if isinstance(e, games.Gaming) or not config.has_key():
+                # «только локальная» (backend local) — про Claude не вспоминать даже при сбое
+                if isinstance(e, games.Gaming) or not config.has_key() or cfg.get("backend") == "local":
                     raise
                 print(f"локальная модель: {e!r}, отвечает Claude", flush=True)
                 await delta("Локальная модель не запустилась — спросил Claude: ")
@@ -272,6 +273,11 @@ class Daemon:
         text = "".join(said).strip() or " · ".join(a["show"] for a in actions if a["show"])
         await self.emit("done", text=text, backend=backend,
                         actions=[{k: a[k] for k in ("name", "args", "ok", "show")} for a in actions])
+        if movie.on:                                  # «режим кино»: договорила — и всё выгрузить, без продолжения
+            if speak:
+                await self.voice.idle.wait()
+            await self.movie_off()
+            return
         if speak:
             await self.voice.idle.wait()
             # вопрос о питании или «Запомнить?» ждёт ответа — слушаем его, даже если «разговор» выключен
@@ -279,22 +285,33 @@ class Daemon:
                 # диалог: слушаем ответ без слова-активатора; начали с Claude — с ним и продолжаем
                 await self.listen(cfg, to="claude" if backend == "claude" else None, depth=depth + 1)
 
+    async def movie_off(self):
+        """Режим кино: Gemma, Whisper и голоса студии — из видеопамяти; имя не слушаем (movie.on), пока не Super+A."""
+        print("режим кино: молчу, модели выгружены", flush=True)
+        await self.local.unload()
+        await self.whisper.stop()
+        await asyncio.to_thread(studio.store.stop)
+
     async def morning_hello(self):
         """Первый вход за утро — коротко голосом и в острове (morning.py). Не во время игры и разговора."""
         cfg = config.load()
         if games.playing or self.busy() or not cfg.get("enabled", True) or not cfg.get("morning", True):
             return
+        now = datetime.now()
         try:
-            text = await morning.store.text(datetime.now(), timers.SCHED.items if timers.SCHED else [],
-                                            morning.user_name(cfg))
+            text = await morning.store.text(now, timers.SCHED.items if timers.SCHED else [], morning.user_name(cfg))
         except Exception as e:
             print("утро:", repr(e), flush=True)
             return
         if not text:
             return
         print("утро:", text, flush=True)
-        await base.qs("island", "toast", "wb_twilight", "Доброе утро", text)
+        try:                                      # остров не ответил — сводку всё равно сказать
+            await base.qs("island", "toast", "wb_twilight", "Доброе утро", text)
+        except Exception as e:
+            print("утро: остров:", repr(e)[:200], flush=True)
         await self.voice.say(text, cfg)
+        morning.store.done(now)
 
     async def announce(self, text, kind):
         """Напоминание или будильник: тост в острове, звук, голос."""
@@ -326,7 +343,7 @@ class Daemon:
         """Имя не ждём, когда служба слушает сама (вопрос, продолжение разговора) или слово выключено.
         Пока думает и говорит — ждём: позвал по имени — перебил."""
         cfg = config.load()
-        return (not cfg["wake"] or not cfg.get("enabled", True) or games.playing
+        return (not cfg["wake"] or not cfg.get("enabled", True) or games.playing or movie.on
                 or self.busy() and self.state in ("listening", "transcribing"))
 
     def _echo(self, words, barge) -> bool:
@@ -396,7 +413,8 @@ class Daemon:
                 if talking_for < 0.12:                      # щелчок, вздох; быстрое «Аянами!» — 0,4 с
                     continue
                 # подсказка с именем (config.WAKE_PROMPT): в шуме 37 из 40 против 20, ложных на речи без имени — 0
-                text = await self.whisper.transcribe(cfg, np.concatenate(chunk), prompt=config.WAKE_PROMPT)
+                probs = []
+                text = await self.whisper.transcribe(cfg, np.concatenate(chunk), prompt=config.WAKE_PROMPT, probs=probs)
                 rest = after_wake(text, words)
                 if rest is None:
                     if hint := near_name(text, words):
@@ -405,7 +423,7 @@ class Daemon:
                     continue
                 if self._echo(words, barge=False):
                     continue
-                if not await self._says_name(cfg, np.concatenate(chunk), words, peak, source):
+                if not await self._says_name(cfg, np.concatenate(chunk), words, peak, source, name_conf(probs, words)):
                     # с подсказкой Whisper дописывает имя к шуму и песням («Аянам, вон сты малифа…»):
                     # без подсказки имени там нет — не звали
                     print(f"wake: «{text}» только с подсказкой — не звали (громкость {peak:.0f})", flush=True)
@@ -425,15 +443,26 @@ class Daemon:
         finally:
             reader.cancel()
 
-    async def _says_name(self, cfg, audio, words, peak=0.0, source=None) -> bool:
+    async def _says_name(self, cfg, audio, words, peak=0.0, source=None, conf=0.0) -> bool:
         """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)? Без подсказки на коротком звуке
-        Whisper часто выдаёт пустоту или «Спасибо.» — тогда решает громкость (UNSURE_MIN)."""
+        Whisper часто выдаёт пустоту или «Спасибо.» — тогда решают громкость (UNSURE_MIN) и уверенность, с которой
+        Whisper с подсказкой написал имя (conf, name_conf): на щелчке, стуке, шорохе он тоже пишет «Аянами!» и
+        без подсказки — «Продолжение следует…», но слоги имени у него там с вероятностью 0,26–0,39. Изредка (1 из 40)
+        он уверен и на шипении — его отсекает звонкость (voiced): в имени нет глухих звуков."""
         plain = await self.whisper.transcribe(cfg, audio)
         if name_in(plain, words):
+            keep_clip(audio, "name", conf, voiced(audio))       # твой голос с именем — образец для порогов
             return True
         if unsure(plain) and peak >= UNSURE_MIN.get(source or "", UNSURE_MIN[""]):
-            print(f"wake: без подсказки — «{plain}», но громко ({peak:.0f}) — зовут", flush=True)
-            return True
+            v = voiced(audio)
+            keep_clip(audio, "woke" if conf >= UNSURE_CONF and v >= UNSURE_VOICED else "noise", conf, v)
+            if conf >= UNSURE_CONF and v >= UNSURE_VOICED:
+                print(f"wake: без подсказки — «{plain}», но громко ({peak:.0f}), имя уверенно ({conf:.2f}), "
+                      f"звонко ({v:.2f}) — зовут", flush=True)
+                return True
+            print(f"wake: без подсказки — «{plain}», громко ({peak:.0f}), но уверенность {conf:.2f}, "
+                  f"звонкость {v:.2f} — шум", flush=True)
+            return False
         print(f"wake: без подсказки — «{plain}»", flush=True)
         return False
 
@@ -622,6 +651,14 @@ class Daemon:
         if cmd == "ask" and msg.get("text", "").strip():
             self.voice.stop()
             self.start(self.ask(msg["text"].strip(), voice=False, speak=msg.get("speak"), to=msg.get("to")))
+        elif cmd == "listen" and movie.on:                       # Super+A после «режима кино» — снова на связи
+            movie.on = False
+            print("режим кино кончился", flush=True)
+            info = config.voice(cfg)
+            if info.engine == "studio":
+                studio.store.kick(cfg, studio.profiles(info.model), on_ready=self.voice._studio_ready)
+            self.on_call(cfg)
+            self.start(self.listen(cfg, to=msg.get("to")))
         elif cmd == "listen":
             if self.busy() or not self.voice.idle.is_set():
                 await self.command({"cmd": "stop"})
@@ -631,7 +668,7 @@ class Daemon:
                 self.on_call(cfg)
                 self.start(self.listen(cfg, to=msg.get("to")))
         elif cmd == "warm":
-            if not games.playing:
+            if not games.playing and cfg["backend"] != "claude":     # «всегда Claude» — Gemma не грузить совсем
                 asyncio.create_task(self.local.warm(cfg))
         elif cmd == "aod":
             on = bool(msg.get("on"))
@@ -680,6 +717,10 @@ class Daemon:
                  asyncio.create_task(timers.SCHED.run()),
                  asyncio.create_task(activity.watch_windows()), asyncio.create_task(activity.watch_music()),
                  asyncio.create_task(self.voice.ready(config.load()))]       # голос — заранее, не при первом ответе
+        cfg = config.load()
+        info = config.voice(cfg)
+        if info.engine == "studio":                     # голос студии — VoiceStudio поднять и прогреть сразу (studio.py)
+            studio.store.kick(cfg, studio.profiles(info.model), on_ready=self.voice._studio_ready)
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, self.stopping.set)
@@ -697,6 +738,7 @@ class Daemon:
         self.voice.stop()
         await self.whisper.stop()
         await self.local.stop()
+        await asyncio.to_thread(studio.store.stop)
         try:
             path.unlink()
         except FileNotFoundError:
@@ -721,12 +763,52 @@ def after_wake(text: str, words, before: bool = True) -> str | None:
 # настоящие у ближнего микрофона — от ~1000, ложные (шум) — 803 и 919 (2026-10-22, 10-26)
 UNSURE_MIN = {config.NEAR_MIC: 1000.0, config.FAR_MIC: 1500.0, "": 1500.0}
 UNSURE = ("спасибо", "продолжение следует", "субтитры", "редактор субтитров", "спасибо за просмотр")
+# уверенность в имени (name_conf), без которой «неясный» вызов — шум: синтез «Аянами» 5 голосами в белом и розовом
+# шуме до 0 дБ — 0,52–0,98; щелчки, стук, шорох — 0,26–0,39 (2026-10-27; до этого так будили 4 раза за утро)
+UNSURE_CONF = 0.5
+UNSURE_VOICED = 0.55       # звонкость (stt.voiced): имя — от 0,73, стук — до 0,5
 
 
 def unsure(plain: str) -> bool:
     """Без подсказки Whisper ничего не понял: пусто или его типовая выдумка на коротком звуке."""
     t = re.sub(r"[^\w\s]", "", (plain or "").lower()).strip()
     return not t or any(t.startswith(u) for u in UNSURE)
+
+
+CLIPS = config.RUNTIME / "glass-wake"     # tmpfs: стирается при перезагрузке
+CLIPS_KEEP = 30
+
+
+def keep_clip(audio, tag: str, conf: float, v: float):
+    """Вызов на проверке — в $XDG_RUNTIME_DIR/glass-wake, последние 30: спорные (без подсказки — пусто; tag
+    «woke» / «noise») и ясные («name» — имя слышно и без подсказки, образец твоего голоса). По ним подбирать
+    UNSURE_CONF и UNSURE_VOICED на живом голосе, а не на синтезе: на шуме у стола Whisper уверен в имени
+    на 0,71–0,97 (на синтетическом шуме — до 0,39), отсекает там звонкость (0–0,39). Никуда не уходит, после
+    перезагрузки пусто."""
+    try:
+        CLIPS.mkdir(mode=0o700, exist_ok=True)
+        name = f"{datetime.now():%m%d-%H%M%S}-{tag}-c{conf:.2f}-v{v:.2f}.wav"
+        (CLIPS / name).write_bytes(to_wav(audio))
+        for old in sorted(CLIPS.glob("*.wav"))[:-CLIPS_KEEP]:
+            old.unlink()
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def name_conf(probs, words) -> float:
+    """Насколько Whisper уверен в имени: среднее геометрическое вероятностей кусочков, из которых он его сложил
+    (« А», «ян», «ами»). probs — (кусочек, вероятность) по порядку; имени среди них нет — 0."""
+    keys = [sound(w) for w in words if len(sound(w)) >= 5]
+    toks = [(sound(t), p) for t, p in probs if sound(t)]
+    for i in range(len(toks)):
+        acc, ps = "", []
+        for t, p in toks[i:i + 5]:
+            acc, ps = acc + t, ps + [max(p, 1e-6)]
+            if any(_lev(acc, k) <= 1 for k in keys):
+                return float(np.exp(np.mean(np.log(ps))))
+            if len(acc) > max(map(len, keys), default=0) + 1:
+                break
+    return 0.0
 
 
 def _lev(a: str, b: str) -> int:

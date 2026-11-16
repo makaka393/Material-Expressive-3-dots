@@ -124,6 +124,8 @@ class SessionEnvTest(unittest.TestCase):
         (run / "hypr" / "old_1").mkdir()                       # мёртвый — без сокета
         (run / "wayland-1").touch()
         (run / "wayland-1.lock").touch()
+        os.utime(run / "wayland-1", (1, 1))
+        (run / "wayland-1-awww-daemon.sock").touch()          # обои: свежее, но не композитор
         clean = {k: v for k, v in os.environ.items() if k not in ("HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY")}
         with patch.dict(os.environ, {**clean, "XDG_RUNTIME_DIR": str(run)}, clear=True):
             env = base.session_env()

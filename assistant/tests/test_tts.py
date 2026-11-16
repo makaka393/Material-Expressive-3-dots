@@ -228,9 +228,10 @@ if __name__ == "__main__":
 
 class VoicesTest(unittest.IsolatedAsyncioTestCase):
     def test_registry(self):
-        self.assertEqual(config.voice("lessac").lang, "en")
-        self.assertTrue(config.voice("alba").female)
-        self.assertFalse(config.voice("ryan").female)
+        self.assertEqual(config.voice("cocoa").engine, "studio")
+        self.assertTrue(config.voice("lavender").female)
+        self.assertFalse(config.voice("cedar").female)
+        self.assertEqual(config.voice("lessac"), config.VOICES["xenia"])      # английские убраны 2026-10-27
         self.assertEqual(config.voice("нет-такого"), config.VOICES["xenia"])
         self.assertEqual(config.voice_id({"voice": "нет-такого"}), "xenia")
 
@@ -238,15 +239,6 @@ class VoicesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(speakable("Hi! I'm Ayanami, 3 tracks.", "piper", "en"), "Hi! I'm Ayanami, 3 tracks.")
         self.assertNotIn("+", speakable("Я Аян+ами.", "piper", "ru"))      # русский Piper — без ударений Silero
 
-    async def test_russian_phrase_of_english_voice_goes_to_silero(self):
-        v = Voice()
-        v.ready = AsyncMock()
-        cfg = {**config.DEFAULTS, "voice": "ryan"}
-        with patch("glass_assistant.config.voice_id", return_value="ryan"):
-            await v.say("Громкость 35 процентов", cfg)
-            await v.say("Volume is 35 percent", cfg)
-        self.assertEqual(v.texts.get_nowait()[2][0], "aidar")      # мужской английский → мужской Silero
-        self.assertEqual(v.texts.get_nowait()[2][0], "ryan")
 
 
 class LevelTest(unittest.IsolatedAsyncioTestCase):
@@ -334,6 +326,7 @@ class StudioTest(unittest.TestCase):
             pcm = self.v._synth("Привет.", ("studio", 0.0, 1.0, 0.0))
         self.assertTrue(sent["url"].endswith("/v1/audio/speech"))
         self.assertEqual(sent["json"]["voice"], "Аянами")
+        self.assertAlmostEqual(sent["json"]["speed"], 0.9)                     # неспешно
         self.assertEqual(sent["json"]["response_format"], "pcm")
         self.assertEqual(sent["json"]["language"], "ru")
         audio = self.np.frombuffer(pcm, dtype=self.np.float32)
@@ -352,3 +345,50 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(self.v._synth("Два.", ("studio", 0.0, 1.0, 0.0)), b"x")
         self.assertEqual(silero, ["xenia", "xenia"])
         self.assertEqual(len(calls), 1)            # после отказа минуту не стучимся — фразы сразу голосом Silero
+
+    def test_profile_per_voice_and_male_fallback(self):
+        sent, silero = [], []
+
+        def post(url, json, timeout):
+            sent.append(json["voice"])
+            raise OSError("занято")
+        with patch("glass_assistant.config.load", return_value=self.cfg), patch.object(self.tts, "_post", post), \
+             patch.object(self.tts.Voice, "_synth_silero", lambda s, text, voice: silero.append(voice[0]) or b"x"):
+            self.v._synth("Раз.", ("cedar", 0.0, 1.0, 0.0))
+        self.assertEqual(sent, ["3c92ee22"])
+        self.assertEqual(silero, ["aidar"])        # мужской голос студии — запасной тоже мужской
+
+
+class StudioTest(unittest.TestCase):
+    """VoiceStudio не запущен — служба поднимает его сама, прогревает голоса и снова говорит голосом студии."""
+
+    def test_kick_starts_and_warms_then_ready(self):
+        import threading
+        from glass_assistant import studio
+        s = studio.Studio()
+        calls, ready = [], threading.Event()
+        with patch.object(s, "ensure", lambda cfg: calls.append("ensure") or True), \
+             patch.object(s, "warm", lambda cfg, ps: calls.append(tuple(ps)) or True):
+            s.kick(config.DEFAULTS, ["b8438189", "f9c17aca"], on_ready=ready.set)
+            self.assertTrue(ready.wait(2))
+        self.assertEqual(calls, ["ensure", ("b8438189", "f9c17aca")])
+
+    def test_profiles_wanted_first(self):
+        from glass_assistant import studio
+        ps = studio.profiles("3c92ee22")
+        self.assertEqual(ps[0], "3c92ee22")
+        self.assertEqual(len(ps), len(set(ps)))
+        self.assertIn("d258e3f8", ps)                     # Алиса
+
+    def test_fallback_kicks_studio(self):
+        from glass_assistant import studio, tts
+        v = tts.Voice()
+        kicked = []
+
+        def post(url, json, timeout):
+            raise OSError("connection refused")
+        with patch("glass_assistant.config.load", return_value={**config.DEFAULTS, "voice": "cocoa"}), \
+             patch.object(tts, "_post", post), patch.object(studio.store, "kick", lambda cfg, ps, on_ready=None: kicked.append(ps[0])), \
+             patch.object(tts.Voice, "_synth_silero", lambda s, text, voice: b"x"):
+            v._synth("Раз.", ("cocoa", 0.0, 1.0, 0.0))
+        self.assertEqual(kicked, ["7ee807f7"])

@@ -104,7 +104,7 @@ Rectangle {
             sourceItem: blurredBg
             // mapToItem сам не обновляется — перечисляем всё, что двигает стекло
             sourceRect: {
-                void [loginBox.y, infoPill.y, infoPill.width, field.width, field.shakeX, power.width, gl.width, gl.height, root.width, root.height];
+                void [loginBox.y, infoPill.y, infoPill.width, field.width, field.shakeX, power.width, session.width, session.height, gl.width, gl.height, root.width, root.height];
                 const p = gl.mapToItem(root, 0, 0);
                 return Qt.rect(p.x, p.y, gl.width, gl.height);
             }
@@ -133,7 +133,17 @@ Rectangle {
     property bool busy: false            // идёт проверка пароля
     property string message: ""
     property int userIdx: userModel.lastIndex >= 0 ? userModel.lastIndex : 0
-    readonly property int sessionIdx: sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
+    // выбранный сеанс (оконник): сначала тот, в который входили в прошлый раз
+    property int sessionIdx: sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
+    readonly property var curSession: sessions.count > 0 && sessions.itemAt(sessionIdx) ? sessions.itemAt(sessionIdx) : null
+    function sessionIcon(n) {
+        n = (n || "").toLowerCase();
+        if (n.indexOf("hypr") >= 0) return "water_drop";
+        if (n.indexOf("solium") >= 0) return "wb_sunny";
+        if (n.indexOf("plasma") >= 0 || n.indexOf("kde") >= 0) return "desktop_windows";
+        if (n.indexOf("gnome") >= 0) return "footprint";
+        return "web_asset";
+    }
     readonly property var curUser: users.count > 0 && users.itemAt(userIdx) ? users.itemAt(userIdx) : null
     readonly property string userName: curUser ? curUser.uname : userModel.lastUser
     readonly property string displayName: curUser && curUser.rname !== "" ? curUser.rname : userName
@@ -176,6 +186,16 @@ Rectangle {
             readonly property string uname: name
             readonly property string rname: realName
             readonly property string face: icon
+        }
+    }
+
+    // список сеансов — так же, через делегаты
+    Repeater {
+        id: sessions
+        model: sessionModel
+        Item {
+            required property string name
+            readonly property string sname: name
         }
     }
 
@@ -514,7 +534,7 @@ Rectangle {
                 onTextChanged: { root.wake(); if (text !== "") root.message = ""; }
                 Keys.onReturnPressed: root.login()
                 Keys.onEnterPressed: root.login()
-                Keys.onEscapePressed: { text = ""; root.active = false; }
+                Keys.onEscapePressed: { if (session.open) { session.open = false; return; } text = ""; root.active = false; }
                 Keys.onPressed: root.wake()
 
                 // фигуры грузятся через Loader: если что-то с ними не так —
@@ -642,6 +662,118 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ───────── оконник: слева снизу, раскрывается вверх ─────────
+    Item {
+        id: session
+        anchors { left: parent.left; bottom: parent.bottom; margins: 36 * root.s }
+        property bool open: false
+        readonly property real pill: 60 * root.s
+        readonly property real row: 52 * root.s
+        // ширина меню — по самому длинному названию
+        readonly property real listW: {
+            let w = 0;
+            for (let i = 0; i < sessRows.count; i++) {
+                const it = sessRows.itemAt(i);
+                if (it) w = Math.max(w, it.implicitWidth);
+            }
+            return w;
+        }
+        width: open ? Math.max(sessHead.implicitWidth + 40 * root.s, listW + 16 * root.s) : sessHead.implicitWidth + 40 * root.s
+        height: open ? pill + sessions.count * row + 8 * root.s : pill
+        visible: sessions.count > 0
+        Behavior on width { Spring { kind: "fast" } }
+        Behavior on height { Spring {} }
+
+        Glass { anchors.fill: parent; radius: session.open ? 28 * root.s : height / 2; Behavior on radius { Spring { kind: "fast" } } }
+
+        // список: проявляется над строкой текущего сеанса
+        Column {
+            id: sessList
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 * root.s }
+            spacing: 0
+            opacity: session.open ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { Spring { kind: "effects" } }
+            Repeater {
+                id: sessRows
+                model: sessions.count
+                Rectangle {
+                    id: sr
+                    required property int index
+                    readonly property bool chosen: index === root.sessionIdx
+                    readonly property string label: sessions.itemAt(index) ? sessions.itemAt(index).sname : ""
+                    width: sessList.width
+                    implicitWidth: srRow.implicitWidth + 40 * root.s
+                    height: session.row
+                    radius: chosen ? height / 2 : srMouse.pressed ? 14 * root.s : height / 2
+                    color: chosen ? col.primaryContainer : srMouse.containsMouse ? Qt.alpha(col.fg, 0.10) : "transparent"
+                    Behavior on color { ColorAnimation { duration: 180 } }
+                    Behavior on radius { Spring { kind: "fast" } }
+                    Row {
+                        id: srRow
+                        anchors { left: parent.left; leftMargin: 16 * root.s; verticalCenter: parent.verticalCenter }
+                        spacing: 12 * root.s
+                        Ico {
+                            name: root.sessionIcon(sr.label)
+                            size: 22 * root.s
+                            fill: sr.chosen ? 1 : 0
+                            color: sr.chosen ? col.primaryContainerFg : col.fgVariant
+                        }
+                        Txt {
+                            text: sr.label
+                            size: 16 * root.s; weight: sr.chosen ? 700 : 550
+                            color: sr.chosen ? col.primaryContainerFg : col.fg
+                        }
+                    }
+                    MouseArea {
+                        id: srMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.sessionIdx = sr.index;
+                            session.open = false;
+                            root.wake();
+                            password.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+        }
+
+        // строка текущего сеанса — всегда внизу
+        Item {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: session.pill
+            Row {
+                id: sessHead
+                anchors { left: parent.left; leftMargin: 20 * root.s; verticalCenter: parent.verticalCenter }
+                spacing: 10 * root.s
+                Ico {
+                    name: root.sessionIcon(root.curSession ? root.curSession.sname : "")
+                    size: 22 * root.s
+                    color: col.fg
+                }
+                Txt {
+                    text: root.curSession ? root.curSession.sname : ""
+                    size: 16 * root.s; weight: 650
+                }
+                Ico {
+                    name: "expand_less"
+                    size: 20 * root.s
+                    color: col.fgVariant
+                    rotation: session.open ? 180 : 0
+                    Behavior on rotation { Spring { kind: "fast" } }
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { session.open = !session.open; root.wake(); }
             }
         }
     }

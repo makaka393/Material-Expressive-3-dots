@@ -175,6 +175,7 @@ hl.bind("SUPER + ALT + A", hl.dsp.exec_cmd("qs ipc -c glass call assistant liste
 hl.bind("SUPER + SPACE", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call launcher toggle"))
 hl.bind("SUPER + PERIOD", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call launcher emoji"))
 hl.bind("SUPER + W", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call picker toggle"))
+hl.bind("SUPER + C", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call clip toggle"))   -- буфер обмена и полка в острове
 
 -- скриншоты и запись
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh region"))

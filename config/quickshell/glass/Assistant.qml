@@ -14,19 +14,18 @@ Singleton {
 
     // имя — одно, оно же слово-активатор (assistant/glass_assistant/config.py: NAME)
     readonly property string name: I18n.t("Аянами", "Ayanami")
-    // голоса — как VOICES в config.py: Silero (свои 5) и Piper; английские отвечают по-английски
+    // голоса — как VOICES в config.py: Шёлк (Silero) и мягкие неспешные голоса VoiceStudio (2026-10-27); остальные
+    // Silero и английские Piper пользователь убрал. VoiceStudio не запущен — звучит Шёлк (мужские — мужской Silero)
     readonly property var voices: [
         { id: "xenia", ru: "Шёлк", en: "Silk", lang: "ru", female: true },
-        { id: "kseniya", ru: "Мята", en: "Mint", lang: "ru", female: true },
-        { id: "baya", ru: "Карамель", en: "Caramel", lang: "ru", female: true },
-        { id: "aidar", ru: "Бархат", en: "Velvet", lang: "ru", female: false },
-        { id: "eugene", ru: "Гранит", en: "Granite", lang: "ru", female: false },
-        { id: "lessac", ru: "Мёд", en: "Honey", lang: "en", female: true, accent: "us" },
-        { id: "alba", ru: "Вереск", en: "Heather", lang: "en", female: true, accent: "scot" },
-        { id: "ryan", ru: "Графит", en: "Graphite", lang: "en", female: false, accent: "us" },
-        { id: "northern", ru: "Дым", en: "Smoke", lang: "en", female: false, accent: "uk" },
-        // голос из VoiceStudio (профиль «Аянами», склонированный по записям); не запущен — звучит Шёлк
-        { id: "studio", ru: "Студия", en: "Studio", lang: "ru", female: true }
+        { id: "cocoa", ru: "Какао", en: "Cocoa", lang: "ru", female: true, accent: "studio" },
+        { id: "cream", ru: "Сливки", en: "Cream", lang: "ru", female: true, accent: "studio" },
+        { id: "lavender", ru: "Лаванда", en: "Lavender", lang: "ru", female: true, accent: "studio" },
+        { id: "dusk", ru: "Сумрак", en: "Dusk", lang: "ru", female: true, accent: "studio" },
+        { id: "alice", ru: "Алиса", en: "Alice", lang: "ru", female: true, accent: "studio" },
+        { id: "velvet", ru: "Бархат", en: "Velvet", lang: "ru", female: false, accent: "studio" },
+        { id: "cedar", ru: "Кедр", en: "Cedar", lang: "ru", female: false, accent: "studio" },
+        { id: "rain", ru: "Дождь", en: "Rain", lang: "ru", female: false, accent: "studio" }
     ]
     function voiceInfo(id) { return voices.find(v => v.id === id) || voices[0]; }
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glass-assistant.sock"

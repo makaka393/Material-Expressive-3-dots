@@ -46,7 +46,9 @@ DEFAULTS = {
     "language": "ru",
     "history_turns": 20,         # столько реплик помнит разговор, потом начинает заново
     "history_idle_min": 10,      # и после такой паузы
-    "local_model": str(DATA / "models/llm/gemma-4-E4B-it-Q4_K_M.gguf"),
+    # Q3_K_M (~2,3 ГБ видеопамяти) вместо Q4_K_M (~3,3): рядом с голосами VoiceStudio (~2,5 ГБ) и Whisper на 8 ГБ
+    # Q4 не помещалась — падала на 8 слоёв на видеокарте, в 3 раза медленнее (2026-10-27)
+    "local_model": str(DATA / "models/llm/gemma-4-E4B-it-Q3_K_M.gguf"),
     # проектор картинок (зрение, look.py): на процессоре — на видеокарте ему не хватило памяти рядом с моделью
     "local_mmproj": str(DATA / "models/llm/gemma-4-E4B-mmproj-F16.gguf"),
     "local_idle_min": 30,        # локальная модель выгружается из видеопамяти после простоя
@@ -67,17 +69,27 @@ NAME_HEARD = ["аянами", "ayanami", "альянами", "аянам"]
 # Без «включи свет»: на шуме Whisper выдавал подсказку целиком, и она отвечала, что светом управлять не умеет;
 # света (умных ламп) нет. Подсказка — одно имя; вызов перепроверяется без подсказки (daemon._says_name)
 WAKE_PROMPT = f"{NAME}! {NAME}."
-# Голоса: Silero v5_ru — русские (5 своих, лучшие ударения), Piper — английские, по файлу models/tts/piper/<model>.onnx (rhasspy/piper-voices).
-# Английские отвечают по-английски; русские фразы (подтверждения инструментов) у них звучат голосом Silero того же пола
+# Голоса: Silero v5_ru (из своих пяти в выборе остался xenia — «Шёлк»; остальные — запасные и для тестов) и
+# VoiceStudio (model — id профиля): мягкие неспешные голоса, сделанные 2026-10-27 по просьбе пользователя
+# («приятные мягкие, как mommy Siri, и мужские»). VoiceStudio не запущен или думает дольше studio_timeout — фраза
+# голосом Silero того же пола. Piper (английские) пользователь убрал из выбора 2026-10-27; движок остался в tts.py
 VoiceInfo = namedtuple("VoiceInfo", "engine lang female model")
 VOICES = {
     "xenia": VoiceInfo("silero", "ru", True, None), "kseniya": VoiceInfo("silero", "ru", True, None),
     "baya": VoiceInfo("silero", "ru", True, None), "aidar": VoiceInfo("silero", "ru", False, None),
     "eugene": VoiceInfo("silero", "ru", False, None),
-    "lessac": VoiceInfo("piper", "en", True, "en_US-lessac-medium"), "ryan": VoiceInfo("piper", "en", False, "en_US-ryan-medium"),
-    "alba": VoiceInfo("piper", "en", True, "en_GB-alba-medium"),
-    "northern": VoiceInfo("piper", "en", False, "en_GB-northern_english_male-medium"),
-    # голос из VoiceStudio (клон по записям): профиль studio_voice; VoiceStudio не запущен — фразы голосом Silero
+    # клоны по русским образцам ~7 с с точным текстом. Первые профили (дизайн VoiceStudio) брали образец — 4 с
+    # английской речи без текста: каждую фразу VoiceStudio заново распознавал его (~20 с) и копировал с акцентом.
+    # Образцы — дизайн OmniVoice (пол, возраст, высота), из трёх seed — самый мягкий; в скобках — тон, Гц
+    "dusk": VoiceInfo("studio", "ru", True, "294a9b7f"),       # female, young adult, very low pitch (203)
+    "cocoa": VoiceInfo("studio", "ru", True, "7ee807f7"),      # female, middle-aged, low pitch (200–238)
+    "lavender": VoiceInfo("studio", "ru", True, "b8b7a578"),   # female, young adult, low pitch (242)
+    "cream": VoiceInfo("studio", "ru", True, "f3061566"),      # female, middle-aged, moderate pitch (236–261)
+    "alice": VoiceInfo("studio", "ru", True, "d258e3f8"),      # клон: 8 с записи голоса Алисы
+    "velvet": VoiceInfo("studio", "ru", False, "19a6a6b2"),    # male, middle-aged, low pitch (138–150)
+    "cedar": VoiceInfo("studio", "ru", False, "3c92ee22"),     # male, middle-aged, very low pitch (114–123)
+    "rain": VoiceInfo("studio", "ru", False, "295540ec"),      # male, young adult, low pitch (151–168)
+    # профиль по имени из настроек (studio_voice)
     "studio": VoiceInfo("studio", "ru", True, None),
 }
 PIPER = DATA / "models/tts/piper"
@@ -86,7 +98,7 @@ PIPER = DATA / "models/tts/piper"
 def voice(cfg_or_id) -> VoiceInfo:
     vid = cfg_or_id if isinstance(cfg_or_id, str) else cfg_or_id.get("voice", DEFAULTS["voice"])
     info = VOICES.get(vid)
-    if info is None or info.model and not (PIPER / f"{info.model}.onnx").exists():
+    if info is None or info.engine == "piper" and not (PIPER / f"{info.model}.onnx").exists():
         return VOICES[DEFAULTS["voice"]]                 # неизвестный или не скачанный — голос по умолчанию
     return info
 
@@ -166,6 +178,8 @@ def load() -> dict:
     # оболочка пишет ключи в camelCase (speakVoice), здесь — snake_case (speak_voice)
     for k, v in data.items():
         cfg[re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower()] = v
+    # Claude убран по просьбе пользователя (2026-10-27): отвечает только Аянами на локальной Gemma, без переключателя
+    cfg["backend"] = "local"
     return cfg
 
 
