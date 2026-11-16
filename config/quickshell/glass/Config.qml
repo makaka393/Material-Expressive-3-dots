@@ -39,9 +39,6 @@ Singleton {
     property alias aodHideWindows: cfg.aodHideWindows // на время AOD окна становятся полностью прозрачными
     property alias nightAuto: cfg.nightAuto           // защита глаз сама включается на закате и выключается на рассвете
     property alias lockOnStart: cfg.lockOnStart       // запирать экран при входе в сессию (вместо экрана входа) — см. Locker
-    // фильтр всего экрана (ScreenFilter, shaders/filters.glsl): номер из screenFilters, 0 — без фильтра
-    property alias screenFilter: cfg.screenFilter
-    property alias screenFilterStrength: cfg.screenFilterStrength   // сила фильтра: 0.2 … 1
     property int aodPing: 0                           // «Показать сейчас» из настроек
 
     property bool settingsOpen: false
@@ -85,8 +82,6 @@ Singleton {
             property bool aodHideWindows: true
             property bool lockOnStart: false
             property bool nightAuto: false
-            property int screenFilter: 0
-            property real screenFilterStrength: 0.8
         }
     }
 

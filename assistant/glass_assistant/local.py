@@ -98,7 +98,10 @@ MODES = (["-ngl", "99", "-fit", "off"], ["--fit", "on"], ["-ngl", "8", "-fit", "
 MOE_MODES = (["-ngl", "99", "--cpu-moe", "-ub", "1024", "-b", "2048", "-fit", "off"],
              ["-ngl", "99", "--cpu-moe", "-ub", "1024", "-b", "2048", "-ot", "output\\.weight=CPU", "-fit", "off"],
              ["-ngl", "0", "-fit", "off"])
-MOE_NEED = (3050, 2450, 0)                         # МиБ свободной видеопамяти под каждый режим, с запасом
+MOE_NEED = (2900, 2250, 0)                         # МиБ под каждый режим: замер 2766 и 2166 + запас
+# Чего ещё не видно в свободной памяти: Whisper грузится по первой речи (~950 МиБ), а VoiceStudio держит ~130 МиБ
+# и поднимается до ~2350 на время фразы (замер 2026-11-16). В пике со всеми — 8,4 ГБ из 7,8: голос падал бы на Silero
+RESERVE_WHISPER, RESERVE_STUDIO = 950, 2230
 MOE_ENV = {"GGML_OP_OFFLOAD_MIN_BATCH": "200"}
 MOE = re.compile(r"\d+B-A\d+B", re.I)             # «35B-A3B», «26B-A4B» в имени файла
 
@@ -116,6 +119,18 @@ async def free_vram() -> int | None:
         return int(out.split()[0])
     except (OSError, ValueError, IndexError, asyncio.TimeoutError):
         return None
+
+
+async def reserve(cfg) -> int:
+    """Видеопамять, которую надо оставить: Whisper (если ждём имя, а он ещё не загружен) и пик голоса VoiceStudio."""
+    need = RESERVE_STUDIO if config.voice(cfg).engine == "studio" else 0
+    if cfg.get("wake"):
+        try:
+            p = await asyncio.create_subprocess_exec("pgrep", "-x", "whisper-server", stdout=asyncio.subprocess.DEVNULL)
+            need += RESERVE_WHISPER if await p.wait() != 0 else 0
+        except OSError:
+            need += RESERVE_WHISPER
+    return need
 
 
 def moe_modes(free: int | None) -> tuple:
@@ -183,6 +198,7 @@ class LocalServer:
     def __init__(self, port: int = 8091):
         self.port = port
         self.proc = None
+        self.primed = None           # процесс, в чей кэш уже лёг системный промпт (prime)
         self.used = 0.0
         self.lock = asyncio.Lock()
 
@@ -201,7 +217,14 @@ class LocalServer:
                 raise RuntimeError("локальная модель не установлена")
             # сначала целиком в видеопамять (втрое быстрее); не влезла (игра, Waydroid) — что влезет:
             # --fit on иногда падает (GGML_ASSERT), тогда 8 слоёв на видеокарте, а нет — только процессор
-            modes = moe_modes(await free_vram()) if moe(cfg["local_model"]) else MODES
+            modes = MODES
+            if moe(cfg["local_model"]):
+                free = await free_vram()
+                modes = moe_modes(None if free is None else free - await reserve(cfg))
+                # запас решает только «целиком или без выходного слоя»: на один процессор (ответ 20 с) — лишь когда
+                # и облегчённый не влезает. В худшем пике фраза прозвучит голосом Silero — это лучше
+                if free is not None and modes == MOE_MODES[-1:] and free >= MOE_NEED[1]:
+                    modes = MOE_MODES[1:]
             for mode in modes:
                 if await self._start(exe, cfg, mode):
                     return
@@ -237,8 +260,20 @@ class LocalServer:
     async def warm(self, cfg):
         try:
             await self.ensure(cfg)
+            await self.prime(cfg)
         except Exception as e:
             print("локальная модель не прогрелась:", e, flush=True)
+
+    async def prime(self, cfg):
+        """Системный промпт и инструменты (~2,5 тыс. токенов) — в кэш llama-server заранее, пока человек ещё говорит:
+        без этого первый вопрос после загрузки большой модели ждал их разбора — ~20 с вместо ~5 (2026-11-16)."""
+        if self.primed is self.proc:
+            return
+        body = {"messages": [{"role": "system", "content": system(cfg)}, {"role": "user", "content": "."}],
+                "tools": tools.openai_tools(), "max_tokens": 1, "cache_prompt": True}
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(180.0, connect=3.0)) as http:
+            (await http.post(self.url + "/v1/chat/completions", json=body)).raise_for_status()
+        self.primed = self.proc
 
     async def unload(self):
         async with self.lock:

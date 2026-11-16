@@ -74,29 +74,6 @@ class ShellTest(Calls):
         self.assertEqual(self.calls, [("sh", "nmcli", "radio", "wifi", "off"), ("sh", "bluetoothctl", "power", "on")])
 
 
-class ScreenFilterTest(Calls):
-    """«Включи фильтр кино», «сделай экран чёрно-белым», «убери фильтр» — IPC оболочки (ScreenFilter.qml)."""
-
-    async def test_set_and_strength(self):
-        r = await tools.run("screen_filter", {"filter": "cinema", "strength": 70})
-        self.assertEqual(self.calls, [("qs", "filter", "set", "cinema"), ("qs", "filter", "strength", "0.7")])
-        self.assertTrue(r.ok)
-        self.assertIn("Кино", r.show)
-
-    async def test_off(self):
-        r = await tools.run("screen_filter", {"filter": "none"})
-        self.assertEqual(self.calls, [("qs", "filter", "off")])
-        self.assertEqual(r.show, "Фильтр экрана выключен")
-
-    async def test_strength_clamped(self):
-        await tools.run("screen_filter", {"filter": "mono", "strength": 500})
-        self.assertEqual(self.calls[-1], ("qs", "filter", "strength", "1.0"))
-
-    async def test_visible_to_model(self):
-        names = [t["function"]["name"] for t in tools.openai_tools()]
-        self.assertIn("screen_filter", names)
-
-
 class InfoTest(Calls):
     async def test_time_and_date(self):
         with patch.object(info, "now", lambda: datetime(2026, 10, 18, 14, 5)):

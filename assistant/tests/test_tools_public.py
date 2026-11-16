@@ -10,7 +10,7 @@ from glass_assistant import memory, tools
 from glass_assistant.tools import base, shell, timers
 
 PUBLIC = {"media", "play_music", "volume", "brightness", "toggle", "app", "web", "window", "workspace", "browser_tab",
-          "screen", "system_info", "timer", "reminder", "power", "memory", "screen_filter", "calc"}
+          "screen", "system_info", "timer", "reminder", "power", "memory", "calc"}
 
 
 class PublicTest(unittest.IsolatedAsyncioTestCase):

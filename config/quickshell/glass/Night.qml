@@ -44,25 +44,29 @@ Singleton {
         saver.running = true;
     }
 
-    // сам hyprsunset живёт, пока включено
+    // сам hyprsunset живёт, пока включено. Запускаем его сами, с аргументами на момент запуска: с привязками
+    // (running: needed, command: active ? …) running успевал стать true раньше, чем пересчитывался command, — после
+    // «включить» запускался прошлый «hyprsunset -i», экран не теплел, а плитка показывала 4000K (2026-11-16)
     readonly property bool needed: (root.active || root.gamma < 100) && root.loaded
-    Process {
-        id: sunset
-        running: root.needed
-        command: (root.active ? ["hyprsunset", "-t", String(root.temp)] : ["hyprsunset", "-i"])
-                 .concat(root.gamma < 100 ? ["-g", String(root.gamma)] : [])
+    function args() {
+        return (root.active ? ["hyprsunset", "-t", String(root.temp)] : ["hyprsunset", "-i"])
+               .concat(root.gamma < 100 ? ["-g", String(root.gamma)] : []);
     }
+    function relaunch() { sunset.running = false; restart.restart(); }
+    Process { id: sunset }
+    onNeededChanged: relaunch()
     // гамма поменялась на ходу
     function setGamma(g) {
         const was = gamma;
         gamma = Math.max(20, Math.min(100, Math.round(g)));
         if (sunset.running && was < 100 && gamma < 100) gammaTimer.restart();
+        else if (sunset.running && (was < 100) !== (gamma < 100)) relaunch();     // -g появился или пропал
     }
     Timer { id: gammaTimer; interval: 120; onTriggered: gammaIpc.running = true }
     Process {
         id: gammaIpc
         command: ["sh", "-c", 'hyprctl hyprsunset gamma "$0" 2>/dev/null | grep -qi ok', String(root.gamma)]
-        onExited: code => { if (code !== 0 && root.needed) { sunset.running = false; restart.restart(); } }
+        onExited: code => { if (code !== 0 && root.needed) root.relaunch(); }
     }
     // сменили температуру на лету: сначала через IPC hyprsunset (без мигания),
     // если версия старая — перезапускаем
@@ -70,11 +74,20 @@ Singleton {
     Process {
         id: ipc
         command: ["sh", "-c", 'hyprctl hyprsunset temperature "$0" 2>/dev/null | grep -qi ok', String(root.temp)]
-        onExited: code => { if (code !== 0 && root.needed) { sunset.running = false; restart.restart(); } }
+        onExited: code => { if (code !== 0 && root.needed) root.relaunch(); }
     }
     // вкл/выкл ночного режима при включённой гамме — перезапуск с новыми аргументами
-    onActiveChanged: if (sunset.running) { sunset.running = false; restart.restart(); }
-    Timer { id: restart; interval: 120; onTriggered: sunset.running = Qt.binding(() => root.needed) }
+    onActiveChanged: relaunch()
+    Timer {
+        id: restart
+        interval: 120
+        onTriggered: {
+            if (sunset.running) { sunset.running = false; restart.restart(); return; }    // старый ещё не вышел
+            if (!root.needed) return;
+            sunset.command = root.args();
+            sunset.running = true;
+        }
+    }
 
     Process { id: saver }
 

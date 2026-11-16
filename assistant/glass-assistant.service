@@ -1,8 +1,7 @@
-# Ассистент оболочки glass: Claude по API (запасной — локальная модель llama-server), Whisper, Silero.
-# Ставится в ~/.config/systemd/user/. Ключ Claude API — в ~/.config/glass/assistant.env:
-#   ANTHROPIC_API_KEY=sk-ant-...
+# Ассистент оболочки glass — Астра: всё локально — Qwen3.6 в llama-server, Whisper, голоса VoiceStudio и Silero.
+# Ставится в ~/.config/systemd/user/. Необязательные ключи (Spotify) — в ~/.config/glass/assistant.env
 [Unit]
-Description=glass assistant (Claude + Whisper + Silero)
+Description=glass assistant Астра (Qwen + Whisper + голоса, локально)
 After=pipewire.service
 
 [Service]

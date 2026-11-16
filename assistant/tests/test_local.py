@@ -539,6 +539,40 @@ class BigModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args[args.index("-ub") + 1], "1024")
         self.assertEqual(exec_.await_args.kwargs["env"]["GGML_OP_OFFLOAD_MIN_BATCH"], "200")
 
+    async def test_reserve_for_voice_and_whisper(self):
+        from glass_assistant.local import RESERVE_STUDIO, RESERVE_WHISPER, reserve
+        none = AsyncMock(return_value=FakeProc(returncode=1))        # pgrep: whisper-server не запущен
+        with patch("glass_assistant.local.asyncio.create_subprocess_exec", none):
+            self.assertEqual(await reserve({**config.DEFAULTS, "voice": "alice", "wake": True}),
+                             RESERVE_STUDIO + RESERVE_WHISPER)
+            self.assertEqual(await reserve({**config.DEFAULTS, "voice": "xenia", "wake": False}), 0)
+        running = AsyncMock(return_value=FakeProc(returncode=0))
+        with patch("glass_assistant.local.asyncio.create_subprocess_exec", running):
+            self.assertEqual(await reserve({**config.DEFAULTS, "voice": "alice", "wake": True}), RESERVE_STUDIO)
+
+    async def test_reserve_never_forces_cpu_when_lean_fits(self):
+        # 4500 МиБ свободно, запас 3180 (голос + Whisper) — облегчённый режим, а не один процессор
+        from glass_assistant.local import MOE_MODES
+        exec_ = AsyncMock(side_effect=lambda *a, **k: FakeProc())
+        llama = FakeLlama()
+        await llama.start()
+        self.addAsyncCleanup(llama.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "logs").mkdir()
+        for p in (patch("glass_assistant.local.asyncio.create_subprocess_exec", exec_),
+                  patch("glass_assistant.local.shutil.which", return_value="/usr/bin/llama-server"),
+                  patch("glass_assistant.local.os.path.exists", return_value=True),
+                  patch("glass_assistant.local.free_vram", AsyncMock(return_value=4500)),
+                  patch("glass_assistant.local.reserve", AsyncMock(return_value=3180)),
+                  patch("glass_assistant.config.DATA", Path(tmp.name))):
+            p.start()
+            self.addCleanup(p.stop)
+        await LocalServer(port=llama.port).ensure(dict(config.DEFAULTS))
+        args = list(exec_.await_args.args)
+        self.assertIn("output\\.weight=CPU", args)
+        self.assertEqual(args[args.index("-ngl") + 1], "99")
+
     def test_prompt_has_profile_and_style(self):
         from glass_assistant.local import system
         cfg = {**config.DEFAULTS, "about": "Пользователя зовут Рома, пишет неформально."}

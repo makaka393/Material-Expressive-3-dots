@@ -45,30 +45,8 @@ async def do_not_disturb(args):
     return Result(True, "«Не беспокоить» включено" if args["on"] else "«Не беспокоить» выключено")
 
 
-FILTERS = {"vivid": "Сочный", "cinema": "Кино", "deep": "Глубокий", "matte": "Матовый", "paper": "Бумага",
-           "mono": "Монохром", "none": "Без фильтра"}
-
-
-async def screen_filter(args):
-    """Фильтр всего экрана (оболочка, ScreenFilter.qml): режим и, если сказано, сила в процентах."""
-    name = args.get("filter") or "none"
-    if name == "none":
-        await base.qs("filter", "off")
-        return Result(True, "Фильтр экрана выключен")
-    if name not in FILTERS:
-        return Result(False, "Нет такого фильтра", "Такого фильтра нет.")
-    await base.qs("filter", "set", name)
-    if args.get("strength"):
-        await base.qs("filter", "strength", round(max(20, min(100, int(args["strength"]))) / 100, 2))
-    return Result(True, f"Фильтр экрана: {FILTERS[name]}")
-
-
 register(Tool("volume", "Громкость системы. level — точное значение 0-100, change — на сколько изменить (+/-; "
               "«громче»/«потише» без числа — ±10, не переспрашивай), mute — выключить/включить звук", {"level": INT, "change": INT, "mute": BOOL}, [], volume))
 register(Tool("brightness", "Яркость экрана. level 0-100 или change +/-", {"level": INT, "change": INT}, [], brightness))
 register(Tool("night_light", "Ночной режим (тёплый экран)", {"on": BOOL}, ["on"], night_light))
 register(Tool("do_not_disturb", "Режим «не беспокоить»", {"on": BOOL}, ["on"], do_not_disturb))
-register(Tool("screen_filter", "Фильтр всего экрана: vivid — сочный, яркие цвета; cinema — кино; deep — глубокий, "
-              "чёрное чёрное; matte — матовый, как плёнка; paper — бумага, для чтения; mono — чёрно-белый; none — "
-              "убрать фильтр. strength — сила в процентах 20-100, если сказана",
-              {"filter": {"type": "string", "enum": list(FILTERS)}, "strength": INT}, ["filter"], screen_filter))
