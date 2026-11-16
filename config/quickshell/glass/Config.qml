@@ -29,7 +29,7 @@ Singleton {
     readonly property string aodFace: aodFaces.indexOf(cfg.aodClock) >= 0 ? cfg.aodClock : "analog"
     // «Одни часы»: циферблат AOD — он же на замке и в виджетах «Часы»; при входе часы переезжают на стол (ClockFlight)
     property alias oneClock: cfg.oneClock
-    // остров Аянами: true — свет на стыке и текст по буквам поверх блюра острова; false — простая карточка текста
+    // остров Астры: true — свет на стыке и текст по буквам поверх блюра острова; false — простая карточка текста
     property alias vegaFx: cfg.vegaFx
     property alias aodTimeout: cfg.aodTimeout         // через сколько секунд простоя
     property alias aodDim: cfg.aodDim                 // насколько темнеет фон: 0.5…1

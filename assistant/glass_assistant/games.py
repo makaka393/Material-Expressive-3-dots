@@ -10,7 +10,7 @@ gamemoderun) и game-watch.sh, который сам находит игры Ste
 from . import config
 
 MARK = config.RUNTIME / "glass-game"
-TEXT = "Пока идёт игра, Аянами спит: видеокарта вся игре"
+TEXT = "Пока идёт игра, Астра спит: видеокарта вся игре"
 
 playing = False
 

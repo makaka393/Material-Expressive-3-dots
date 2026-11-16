@@ -13,7 +13,7 @@ Singleton {
     id: root
 
     // имя — одно, оно же слово-активатор (assistant/glass_assistant/config.py: NAME)
-    readonly property string name: I18n.t("Аянами", "Ayanami")
+    readonly property string name: I18n.t("Астра", "Astra")
     // голоса — как VOICES в config.py: Шёлк (Silero) и мягкие неспешные голоса VoiceStudio (2026-10-27); остальные
     // Silero и английские Piper пользователь убрал. VoiceStudio не запущен — звучит Шёлк (мужские — мужской Silero)
     readonly property var voices: [
@@ -122,7 +122,7 @@ Singleton {
     function off() {
         if (acfg.enabled) return false;
         heard = ""; answer = "";
-        error = I18n.t("Аянами выключена — включить: Настройки → Ассистент", "Ayanami is off — turn it on in Settings → Assistant");
+        error = I18n.t("Астра выключена — включить: Настройки → Ассистент", "Astra is off — turn it on in Settings → Assistant");
         linger.restart();
         return true;
     }
@@ -169,7 +169,7 @@ Singleton {
     function preview() {
         if (!sock.connected) return;
         const en = voiceInfo(acfg.voice).lang === "en";
-        send({ cmd: "say", preview: true, text: en ? "Hi! I'm Ayanami. This is how my voice will sound." : "Привет. Я Аянами. Так будет звучать мой голос.",
+        send({ cmd: "say", preview: true, text: en ? "Hi! I'm Astra. This is how my voice will sound." : "Привет. Я Астра. Так будет звучать мой голос.",
                voice: acfg.voice, tone: acfg.voiceTone, speed: acfg.voiceSpeed, height: acfg.voiceHeight });
     }
     function reset() { send({ cmd: "reset" }); heard = ""; answer = ""; }

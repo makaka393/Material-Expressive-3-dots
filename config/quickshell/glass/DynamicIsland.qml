@@ -30,7 +30,7 @@ Island {
     readonly property bool toastImage: Activity.image !== ""
 
     strong: mode !== "compact" || toast || notif || assist
-    // Аянами — как новая Siri: сверху остаётся обычный остров (часы, трек), снизу он раскрывается, на стыке —
+    // Астра — как новая Siri: сверху остаётся обычный остров (часы, трек), снизу он раскрывается, на стыке —
     // свет (LiquidLens без преломления: под светом блюр и прозрачность темы, как у остального острова)
     property var shotView: null            // ScreencopyView экрана (Bar.qml)
     property var shotTex: null
@@ -64,7 +64,7 @@ Island {
     readonly property bool clipHere: Clip.open && screenName !== "" && Clip.screen === screenName
     onClipHereChanged: { if (clipHere) mode = "clip"; else if (mode === "clip") mode = "compact"; }
     onModeChanged: if (mode !== "clip" && clipHere) Clip.close()
-    // позвали Аянами — карточка уступает ей остров
+    // позвали Астру — карточка уступает ей остров
     Connections {
         target: Assistant
         function onShowingChanged() { if (Assistant.showing && Assistant.voice && root.clipHere) Clip.close(); }

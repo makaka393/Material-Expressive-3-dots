@@ -85,7 +85,7 @@ class VadMinTest(unittest.TestCase):
         self.assertTrue(near.speech(config.NEAR_MIN + 600))
 
 
-OLD_PROMPT = "Аянами! Аянами, включи свет."          # подсказка до 2026-10-26: leaked() — для любой подсказки
+OLD_PROMPT = "Астра! Астра, включи свет."          # подсказка до 2026-10-26: leaked() — для любой подсказки
 
 
 class LeakTest(unittest.TestCase):
@@ -95,20 +95,21 @@ class LeakTest(unittest.TestCase):
         self.assertIn(config.NAME, config.WAKE_PROMPT)
 
     def test_prompt_echo_is_leak(self):
-        # на шуме Whisper выдаёт саму подсказку — «Аянами, включи свет.»: она выскакивала и говорила,
+        # на шуме Whisper выдаёт саму подсказку — «Астра, включи свет.»: она выскакивала и говорила,
         # что светом управлять не умеет (замер: 2 из 3 на шуме)
         from glass_assistant.stt import leaked
-        self.assertTrue(leaked("Аянами, включи свет.", OLD_PROMPT))
-        self.assertTrue(leaked("Аянами! Аянами, включи свет.", OLD_PROMPT))
+        self.assertTrue(leaked("Астра, включи свет.", OLD_PROMPT))
+        self.assertTrue(leaked("Астра! Астра, включи свет.", OLD_PROMPT))
         self.assertTrue(leaked("включи свет", OLD_PROMPT))
         # подсказка вперемешку с её речью или шумом (AOD, 2026-10-21 19:18): «включи свет» — из подсказки,
         # света у неё нет — это не просьба
-        self.assertTrue(leaked("Аянами, включи свет. Сегодня облачно.", OLD_PROMPT))
-        self.assertTrue(leaked("Аянами, включи свет пожалуйста", OLD_PROMPT))
+        self.assertTrue(leaked("Астра, включи свет. Сегодня облачно.", OLD_PROMPT))
+        self.assertTrue(leaked("Астра, включи свет пожалуйста", OLD_PROMPT))
 
     def test_real_calls_kept(self):
         from glass_assistant.stt import leaked
-        for t in ("Аянами!", "Аянами.", "Аянами, включи музыку", "Какая погода, Аянами?", "",
-                  "Аянами, включи светлую тему", "свет мой зеркальце скажи"):
+        for t in ("Астра!", "Астра.", "Астра, включи музыку", "Какая погода, Астра?", "",
+                  "Астра, включи светлую тему", "свет мой зеркальце скажи"):
             self.assertFalse(leaked(t, OLD_PROMPT), t)
-        self.assertFalse(leaked("Аянами, включи свет.", None))
+        self.assertFalse(leaked("Астра, включи свет.", None))
+        self.assertFalse(leaked("Эй, Астра!", "Эй, Астра! Астра."))

@@ -45,7 +45,7 @@ import numpy as np
 from . import activity, chime, config, feedback, games, housekeeping, lessons, morning, studio
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
-from .router import route, sound, wake
+from .router import not_name, route, sound, wake
 from .tools import base, movie, power, timers
 from .stt import Mic, Vad, Whisper, record_utterance, to_wav, voiced, FRAME, PARTIAL_EVERY, RATE
 from .tts import Sentences, Voice
@@ -389,9 +389,12 @@ class Daemon:
                     since, heard_loud, loud = 0, loud, False
                     if not heard_loud:
                         continue
-                    # в смеси двух голосов Whisper слышит её, а не тебя — с подсказкой перебили 8 из 8, без — 6
+                    # в смеси двух голосов Whisper слышит её, а не тебя — с подсказкой перебили 8 из 8, без — 6.
+                    # Но с подсказкой «Астра! Астра.» он выкидывает имя в начале фразы — тогда ещё раз без неё
                     head = list(ring)
                     text = await self.whisper.transcribe(cfg, np.concatenate(head), prompt=config.WAKE_PROMPT)
+                    if after_wake(text, words, before=False) is None:
+                        text = await self.whisper.transcribe(cfg, np.concatenate(head))
                     if after_wake(text, words, before=False) is None or self._echo(words, barge=True):
                         continue
                     await self._barge()
@@ -410,27 +413,37 @@ class Daemon:
                 if quiet < WAKE_GAP and len(seg) * FRAME / RATE < WAKE_MAX:
                     continue
                 chunk, seg = seg, []
-                if talking_for < 0.12:                      # щелчок, вздох; быстрое «Аянами!» — 0,4 с
+                if talking_for < 0.12:                      # щелчок, вздох; быстрое «Астра!» — 0,3 с
                     continue
-                # подсказка с именем (config.WAKE_PROMPT): в шуме 37 из 40 против 20, ложных на речи без имени — 0
-                probs = []
-                text = await self.whisper.transcribe(cfg, np.concatenate(chunk), prompt=config.WAKE_PROMPT, probs=probs)
-                rest = after_wake(text, words)
+                audio = np.concatenate(chunk)
+                # сначала без подсказки: «Астра» — обычное слово, Whisper его слышит и так. С подсказкой «Астра!
+                # Астра.» он выкидывал имя в начале фразы («Поставь таймер на 5 минут.»): 37/40 против 40/40
+                # (синтез Silero 5 голосами, 2026-11-16). Подсказка — только для неясного куска (пусто, «Спасибо.»,
+                # имя одним звуком мимо): в шуме 5 дБ она вытягивает имя — 34/40 и 28/40 против 25/40 и 20/40
+                plain = await self.whisper.transcribe(cfg, audio)
+                text, rest, conf = plain, after_wake(plain, words), 1.0
                 if rest is None:
-                    if hint := near_name(text, words):
-                        print(f"wake: похоже на имя, но не оно: «{hint}» (громкость {peak:.0f})", flush=True)
-                        self.near_hint = (hint, time.monotonic())
-                    continue
+                    hint = near_name(plain, words)
+                    if not (unsure(plain) or hint or name_in(plain, words)):
+                        continue                            # обычная речь без имени
+                    probs = []
+                    text = await self.whisper.transcribe(cfg, audio, prompt=config.WAKE_PROMPT, probs=probs)
+                    rest, conf = after_wake(text, words), name_conf(probs, words)
+                    if rest is None:
+                        if hint:
+                            print(f"wake: похоже на имя, но не оно: «{hint}» (громкость {peak:.0f})", flush=True)
+                            self.near_hint = (hint, time.monotonic())
+                        continue
                 if self._echo(words, barge=False):
                     continue
-                if not await self._says_name(cfg, np.concatenate(chunk), words, peak, source, name_conf(probs, words)):
+                if not await self._says_name(cfg, audio, words, peak, source, conf, plain=plain):
                     # с подсказкой Whisper дописывает имя к шуму и песням («Аянам, вон сты малифа…»):
                     # без подсказки имени там нет — не звали
                     print(f"wake: «{text}» только с подсказкой — не звали (громкость {peak:.0f})", flush=True)
                     continue
                 print(f"wake: «{text}» громкость {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
                 if self.near_hint and time.monotonic() - self.near_hint[1] < WAKE_LEARN_GAP:
-                    # «Аяками» — и тут же «Аянами»: так Whisper слышит имя; на третий раз будит и он
+                    # «Астры» — и тут же «Астра»: так Whisper слышит имя; на третий раз будит и он
                     if lessons.store.note_wake(self.near_hint[0]):
                         print(f"wake: выучила вариант имени «{self.near_hint[0]}»", flush=True)
                 self.near_hint = None
@@ -443,13 +456,14 @@ class Daemon:
         finally:
             reader.cancel()
 
-    async def _says_name(self, cfg, audio, words, peak=0.0, source=None, conf=0.0) -> bool:
+    async def _says_name(self, cfg, audio, words, peak=0.0, source=None, conf=0.0, plain=None) -> bool:
         """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)? Без подсказки на коротком звуке
         Whisper часто выдаёт пустоту или «Спасибо.» — тогда решают громкость (UNSURE_MIN) и уверенность, с которой
-        Whisper с подсказкой написал имя (conf, name_conf): на щелчке, стуке, шорохе он тоже пишет «Аянами!» и
+        Whisper с подсказкой написал имя (conf, name_conf): на щелчке, стуке, шорохе он тоже пишет «Астра!» и
         без подсказки — «Продолжение следует…», но слоги имени у него там с вероятностью 0,26–0,39. Изредка (1 из 40)
-        он уверен и на шипении — его отсекает звонкость (voiced): в имени нет глухих звуков."""
-        plain = await self.whisper.transcribe(cfg, audio)
+        он уверен и на шипении — его отсекает звонкость (voiced). plain — кусочек уже разобран без подсказки."""
+        if plain is None:
+            plain = await self.whisper.transcribe(cfg, audio)
         if name_in(plain, words):
             keep_clip(audio, "name", conf, voiced(audio))       # твой голос с именем — образец для порогов
             return True
@@ -480,9 +494,9 @@ class Daemon:
         head — окно, где перебили: вопрос в нём оборван посреди слова, его распознаём вместе с продолжением."""
         words = config.wake_words(cfg)
         try:
-            if after_wake(text, words, before):             # «Аянами, поставь…» — дослушать, вдруг ещё говоришь
+            if after_wake(text, words, before):             # «Астра, поставь…» — дослушать, вдруг ещё говоришь
                 await self.set_state("listening")
-                await self.emit("partial", text=text)       # «Аянами, поставь…» — сразу в остров, дальше дописывается
+                await self.emit("partial", text=text)       # «Астра, поставь…» — сразу в остров, дальше дописывается
                 more = await self._rest_of_phrase(cfg, queue, vad, self.partial(cfg, prefix=text))
                 if self._wake_paused():                     # пока дослушивал — нажали Super+A
                     return
@@ -581,9 +595,9 @@ class Daemon:
         if cfg["backend"] != "claude":
             asyncio.create_task(self.local.warm(cfg))
         if rest:
-            self.start(self.ask(rest, voice=True))                # «Аянами, какая погода?» — сразу вопрос
+            self.start(self.ask(rest, voice=True))                # «Астра, какая погода?» — сразу вопрос
         else:
-            chime.play("wake")                                    # «Аянами!» — звук и слушаем вопрос
+            chime.play("wake")                                    # «Эй, Астра!» — звук и слушаем вопрос
             self.start(self.listen(cfg))
 
     # ── игровой режим (games.py): игра началась — модели выгружаются, кончилась — всё как было
@@ -592,7 +606,7 @@ class Daemon:
         if on == games.playing:
             return
         games.playing = on
-        print("игра: Whisper и локальная модель выгружены, Аянами спит" if on else "игра закончилась", flush=True)
+        print("игра: Whisper и локальная модель выгружены, Астра спит" if on else "игра закончилась", flush=True)
         if on:
             if self.busy() and self.state in ("listening", "transcribing"):
                 self.job.cancel()
@@ -646,7 +660,7 @@ class Daemon:
         cmd = msg.get("cmd")
         cfg = config.load()
         if cmd in ("ask", "listen") and not cfg.get("enabled", True):
-            await self.emit("error", text="Аянами выключена — включить: Настройки → Ассистент")
+            await self.emit("error", text="Астра выключена — включить: Настройки → Ассистент")
             return
         if cmd == "ask" and msg.get("text", "").strip():
             self.voice.stop()
@@ -748,7 +762,7 @@ class Daemon:
 def after_wake(text: str, words, before: bool = True) -> str | None:
     """Если во фразе есть имя ассистента — что к нему сказано ("" — только имя), иначе None.
     Выученные варианты имени (lessons.wake_words) — только первым словом: в середине чужой речи не будят."""
-    # «эй, Аянами …», «Ayanami, …», «Какая погода, Аянами?» — по звучанию; посреди фразы — не вызов (strict),
+    # «эй, Астра …», «Astra, …», «Какая погода, Астра?» — по звучанию; посреди фразы — не вызов (strict),
     # кроме «перебили»: там перед именем в кусочке звучит её речь
     rest = wake(text, words, before, strict=before)
     learned = lessons.store.wake_words()
@@ -763,7 +777,7 @@ def after_wake(text: str, words, before: bool = True) -> str | None:
 # настоящие у ближнего микрофона — от ~1000, ложные (шум) — 803 и 919 (2026-10-22, 10-26)
 UNSURE_MIN = {config.NEAR_MIC: 1000.0, config.FAR_MIC: 1500.0, "": 1500.0}
 UNSURE = ("спасибо", "продолжение следует", "субтитры", "редактор субтитров", "спасибо за просмотр")
-# уверенность в имени (name_conf), без которой «неясный» вызов — шум: синтез «Аянами» 5 голосами в белом и розовом
+# уверенность в имени (name_conf), без которой «неясный» вызов — шум: синтез имени 5 голосами в белом и розовом
 # шуме до 0 дБ — 0,52–0,98; щелчки, стук, шорох — 0,26–0,39 (2026-10-27; до этого так будили 4 раза за утро)
 UNSURE_CONF = 0.5
 UNSURE_VOICED = 0.55       # звонкость (stt.voiced): имя — от 0,73, стук — до 0,5
@@ -821,18 +835,20 @@ def _lev(a: str, b: str) -> int:
 
 
 def name_in(text: str, words) -> bool:
-    """Есть ли в тексте имя: целиком, выученным вариантом, одним звуком мимо («Аянам») или разбитым на слова
-    («А я нами», «Ая нами» — так Whisper пишет его без подсказки)."""
+    """Есть ли в тексте имя: целиком, выученным вариантом, одним звуком мимо («Аянам» — у длинных форм) или
+    разбитым на слова («А я нами», «Ая нами» — так Whisper писал «Аянами» без подсказки)."""
     if not text:
         return False
-    if after_wake(text, words, before=False) is not None or near_name(text, words) is not None:
+    # одним звуком мимо — только для длинных форм: у короткой «Астры» соседи — «астрал», «Астры», «остро»
+    if after_wake(text, words, before=False) is not None or near_name(text, [w for w in words if len(sound(w)) >= 6]):
         return True
     # склеиваем только целые соседние слова: кусок посреди слова ловил «Я на ми|нутку»
-    toks = [sound(t) for t in text.split()]
+    toks = [sound(t) for t in text.split() if not not_name(t)]
     spans = {"".join(toks[i:j]) for i in range(len(toks)) for j in range(i + 2, min(len(toks), i + 3) + 1)}
     keys = [sound(w) for w in words if len(sound(w)) >= 5]
-    # слитно — до двух звуков мимо («А я наймел»); «Я на минутку», «а мы на море» — три и больше
-    return any(len(sp) >= 5 and _lev(sp, k) <= 2 for sp in spans for k in keys)
+    # слитно — до двух звуков мимо («А я наймел»); «Я на минутку», «а мы на море» — три и больше.
+    # Короткая форма (5 звуков) — до одного: «А страна» — это «астрана», два мимо «астры»
+    return any(len(sp) >= 5 and _lev(sp, k) <= (2 if len(k) >= 6 else 1) for sp in spans for k in keys)
 
 
 def near_name(text: str, words) -> str | None:
@@ -841,7 +857,7 @@ def near_name(text: str, words) -> str | None:
     keys = [sound(w) for w in words if len(sound(w)) >= 3]
     for tok in text.split():
         k = sound(tok)
-        if len(k) >= 3 and any(_one_off(k, w) for w in keys):
+        if len(k) >= 3 and not not_name(tok) and any(_one_off(k, w) for w in keys):
             return tok.strip(" ,.!?")
     return None
 

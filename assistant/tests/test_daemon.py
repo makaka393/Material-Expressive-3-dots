@@ -125,7 +125,7 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         started = []
         self.d.start = lambda coro: (started.append(coro.__qualname__), coro.close())
         with patch("glass_assistant.daemon.chime.play") as play:
-            await self.d.on_wake("Аянами.", config.load())
+            await self.d.on_wake("Эй, Астра.", config.load())
         play.assert_called_once_with("wake")
         self.assertEqual(started, ["Daemon.listen"])
 
@@ -133,7 +133,7 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         started = []
         self.d.start = lambda coro: (started.append(coro.__qualname__), coro.close())
         with patch("glass_assistant.daemon.chime.play") as play:
-            await self.d.on_wake("Аянами, следующий трек", config.load())
+            await self.d.on_wake("Эй, Астра, следующий трек", config.load())
         play.assert_not_called()
         self.assertEqual(started, ["Daemon.ask"])
 
@@ -255,11 +255,11 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         import numpy as np
         self.d.state = "listening"
         self.d.whisper.transcribe = AsyncMock(return_value="какая погода")
-        on = self.d.partial(config.load(), prefix="Аянами,")
+        on = self.d.partial(config.load(), prefix="Астра,")
         await on(np.zeros(16000, dtype=np.int16))
         await on(np.zeros(20000, dtype=np.int16))      # прошлый ещё распознаётся — не копим очередь
         await self.d._partial
-        self.assertEqual(self.ev("partial"), [{"text": "Аянами, какая погода"}])
+        self.assertEqual(self.ev("partial"), [{"text": "Астра, какая погода"}])
         self.assertEqual(self.d.whisper.transcribe.await_count, 1)
 
     async def test_partial_dropped_after_listening(self):
@@ -540,14 +540,19 @@ class NameHeardTest(unittest.TestCase):
         from glass_assistant.daemon import name_in
         w = config.wake_words(config.DEFAULTS)
         # 16:43 2026-10-26: настоящий вызов дважды отсекло — без подсказки Whisper пишет имя иначе
-        for t in ("Аянами.", "А я нами.", "Ая нами!", "Аянам", "Аянаме, громче", "аянами какая погода", "А я наймел."):
+        # без подсказки Whisper пишет имя и так (синтез Silero → Whisper, 2026-11-16)
+        for t in ("Астра.", "Эй, Астра!", "Астро", "Эй, Астра, громче", "астра какая погода", "Эй, гастра!",
+                  "Эй, Вастра!", "Эй-Астра."):
             self.assertTrue(name_in(t, w), t)
 
     def test_other_speech_rejected(self):
         from glass_assistant.daemon import name_in
         w = config.wake_words(config.DEFAULTS)
         for t in ("", "Вон стэп малифа саксесс", "Я на минутку отойду", "а мы на море", "Спасибо за просмотр",
-                  "получили это нет.", "Поехали.", "Аня, громче", "Я на месте"):
+                  "получили это нет.", "Поехали.", "Аня, громче", "Я на месте", "Острая еда мне не нравится.",
+                  "Остра еда мне не нравится.", "Поехали в Австралию летом.", "Астрология - это ерунда.",
+                  "Это просто астрал какой-то.", "Ну и страшная история.", "Опять эта страница не грузится.",
+                  "а ты рад", "А страна большая", "Астры, громче"):
             self.assertFalse(name_in(t, w), t)
 
     def test_unsure_plain_decided_by_loudness(self):
@@ -560,15 +565,15 @@ class NameHeardTest(unittest.TestCase):
             self.assertFalse(unsure(t), t)
 
     def test_name_conf(self):
-        # вероятности из whisper-server (verbose_json, 2026-10-27): синтез «Аянами» и щелчки/стук с той же подсказкой
+        # вероятности кусочков из whisper-server (verbose_json): имя, сложенное из частей, и неуверенное — на шуме
         from glass_assistant.daemon import UNSURE_CONF, name_conf
         w = config.wake_words(config.DEFAULTS)
-        real = [[(" А", 0.85), ("ян", 0.52), ("ами", 1.0), (".", 0.56)],
-                [(" Ай", 0.7), ("лян", 0.4), ("ами", 0.8), (".", 0.5)],
-                [(" Так", 0.9), (",", 0.8), (" А", 0.8), ("ян", 0.9), ("ами", 0.99)]]
-        noise = [[(" А", 0.28), ("ян", 0.34), ("ами", 0.51), ("!", 0.62)],
-                 [(" А", 0.29), ("ян", 0.35), ("ами", 0.58), ("!", 0.63)],
-                 [(" А", 0.22), ("ян", 0.16), ("ами", 0.57), ("!", 0.62)]]
+        real = [[(" Ас", 0.85), ("тра", 0.62), (".", 0.56)],
+                [(" Аст", 0.7), ("ра", 0.6), ("!", 0.5)],
+                [(" Эй", 0.9), (",", 0.8), (" Ас", 0.8), ("тра", 0.9)]]
+        noise = [[(" Ас", 0.28), ("тра", 0.34), ("!", 0.62)],
+                 [(" Ас", 0.29), ("тра", 0.45), ("!", 0.63)],
+                 [(" Аст", 0.22), ("ра", 0.16), ("!", 0.62)]]
         for p in real:
             self.assertGreaterEqual(name_conf(p, w), UNSURE_CONF, p)
         for p in noise:
@@ -598,7 +603,7 @@ class SaysNameTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await d._says_name(config.DEFAULTS, vowel, w, 2800.0, config.NEAR_MIC, 0.8))
         self.assertFalse(await d._says_name(config.DEFAULTS, hiss, w, 2800.0, config.NEAR_MIC, 0.92))   # уверен на шипении
         self.assertFalse(await d._says_name(config.DEFAULTS, vowel, w, 600.0, config.NEAR_MIC, 0.9))    # тихо
-        d.whisper.transcribe = AsyncMock(return_value="А я нами.")
+        d.whisper.transcribe = AsyncMock(return_value="Астра.")
         self.assertTrue(await d._says_name(config.DEFAULTS, hiss, w, 600.0, config.NEAR_MIC, 0.0))
         names = sorted(f.name for f in clips.glob("*.wav"))
         self.assertEqual(len(names), 4)                   # спорные громкие и ясный — на разбор; тихий — нет
@@ -617,16 +622,18 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(p.stop)
         self.d = Daemon()
         self.d.local = AsyncMock()
-        self.heard = []                                  # что «распознал» Whisper — по очереди
+        self.heard = []                                  # что «распознал» Whisper без подсказки — по очереди
+        self.prompted = []                               # и с подсказкой (неясный кусок, перебивание)
         self.lens = []
 
         async def transcribe(cfg, audio, prompt=None, probs=None):
             self.lens.append(len(audio))
-            return self.heard.pop(0) if self.heard else ""
+            q = self.prompted if prompt else self.heard
+            return q.pop(0) if q else ""
         self.d.whisper.transcribe = transcribe
 
         self.plain = True                                  # проверка без подсказки: имя там есть
-        async def says_name(cfg, audio, words, peak=0.0, source=None, conf=0.0):
+        async def says_name(cfg, audio, words, peak=0.0, source=None, conf=0.0, plain=None):
             return self.plain
         self.d._says_name = says_name
 
@@ -643,7 +650,7 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.d.emit = emit
 
     async def test_name_alone_chimes_fast(self):
-        self.heard = ["Аянами."]
+        self.heard = ["Эй, Астра."]
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0), ("quiet", 5)]))
         play.assert_called_once_with("wake")
@@ -652,7 +659,7 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_name_only_from_noise_ignored(self):
         # на шуме с подсказкой Whisper пишет одно имя; без подсказки там тишина — не звали, не выскакивать
-        self.heard = ["Аянами!"]
+        self.heard = ["Астра!"]
         self.plain = False
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.5), ("quiet", 1.0)]))
@@ -660,20 +667,20 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.started, [])
 
     async def test_name_with_song_without_name_ignored(self):
-        # музыка: с подсказкой Whisper слышит «Аянам, вон сты малифа…», без неё имени там нет (2026-10-22)
-        self.heard = ["Аянам, вон сты малифа суксессы."]
+        # музыка: Whisper слышит «Астра, вон сты малифа…», а перепроверка имени не находит (2026-10-22)
+        self.heard = ["Астра, вон сты малифа суксессы."]
         self.plain = False
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 3.0)]))
         self.assertEqual(self.started, [])
 
     async def test_talking_about_her_ignored(self):
-        self.heard = ["Так, смотри, в чем беда. Аянами очень часто активируется."]
+        self.heard = ["Так, смотри, в чем беда. Астра очень часто активируется."]
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 3.0)]))
         self.assertEqual(self.started, [])
 
     async def test_name_with_question_waits_for_rest(self):
-        # «Аянами, поставь будильник» … секунда раздумья … «на семь» — одна просьба
-        self.heard = ["Аянами, поставь будильник", "на семь"]
+        # «Астра, поставь будильник» … секунда раздумья … «на семь» — одна просьба
+        self.heard = ["Астра, поставь будильник", "на семь"]
         with patch("glass_assistant.daemon.chime.play"):
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 1.2), ("loud", 0.6),
                                                        ("quiet", 3.0)]))
@@ -681,39 +688,40 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("state", {"state": "listening", "wake": True, "key": False}), self.events)
 
     async def test_name_with_question_no_rest(self):
-        self.heard = ["Аянами, какая погода?"]
+        self.heard = ["Эй, Астра, какая погода?"]
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 3.0)]))
         self.assertEqual(self.started, ["какая погода?"])
         self.assertEqual(len(self.lens), 1)                  # продолжения не было — второй раз не распознаём
 
     async def test_other_speech_ignored_and_keeps_listening(self):
-        self.heard = ["купи хлеба", "Аянами, громче"]
+        self.heard = ["купи хлеба", "Астра, громче"]
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.8), ("quiet", 1.0), ("loud", 0.8),
                                                    ("quiet", 3.0)]))
         self.assertEqual(self.started, ["громче"])
 
     async def test_wake_variant_learned_then_first_word_only(self):
-        # «Аяками» трижды перед настоящим вызовом — выучено; будит только первым словом фразы
+        # «Астры» трижды перед настоящим вызовом — выучено; будит только первым словом фразы
         from glass_assistant import lessons
         from glass_assistant.daemon import after_wake
         from tests import fresh_feedback
         fresh_feedback()
         for _ in range(3):
-            self.heard = ["Аяками, громче", "Аянами, громче"]
+            self.heard = ["Астры, громче", "Астра, громче"]
             self.started.clear()
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.8), ("quiet", 1.0), ("loud", 0.8),
                                                        ("quiet", 3.0)]))
-        self.assertEqual(lessons.store.wake_words(), ["аяками"])
+        self.assertEqual(lessons.store.wake_words(), ["астры"])
         words = config.wake_words(self.cfg)
-        self.assertEqual(after_wake("Аяками, громче", words), "громче")
-        self.assertIsNone(after_wake("ну и Аяками громче", words))
+        self.assertEqual(after_wake("Астры, громче", words), "громче")
+        self.assertIsNone(after_wake("ну и Астры громче", words))
 
     async def test_near_miss_logged(self):
-        self.heard = ["Аяками, громче"]
+        self.heard = ["Астры, громче"]
         with patch("builtins.print") as out:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.8), ("quiet", 1.0)]))
         self.assertEqual(self.started, [])
-        self.assertIn("Аяками", " ".join(str(c) for c in out.call_args_list))
+        self.assertIn("Астры", " ".join(str(c) for c in out.call_args_list))
+        self.assertEqual(len(self.lens), 2)                  # неясно — ещё раз с подсказкой
 
     async def test_stops_when_wake_off(self):
         self.cfg["wake"] = False
@@ -721,11 +729,11 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lens, [])
 
     async def test_barge_in_while_speaking(self):
-        # говорит — а ей «Аянами!»: замолчать и слушать; её же речь перед именем — не вопрос
+        # говорит — а ей «Астра!»: замолчать и слушать; её же речь перед именем — не вопрос
         self.d.voice.idle.clear()
         stops = []
         self.d.voice.stop = lambda: (stops.append(1), self.d.voice.idle.set())
-        self.heard = ["Сегодня будет солнечно, Аянами!"]
+        self.prompted = ["Сегодня будет солнечно, Астра!"]
         with patch("glass_assistant.daemon.chime.play") as play:
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 2.0), ("quiet", 3.0)]))
         self.assertTrue(stops)
@@ -735,21 +743,23 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
     async def test_barge_in_with_question(self):
         self.d.voice.idle.clear()
         self.d.voice.stop = lambda: self.d.voice.idle.set()
-        self.heard = ["будет солнечно. Аянами, какая погода в Москве?"]
+        # с подсказкой имя в начале фразы пропало — без подсказки оно есть
+        self.prompted = ["будет солнечно. Какая погода в Москве?"]
+        self.heard = ["будет солнечно. Астра, какая погода в Москве?"]
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.5), ("quiet", 3.0)]))
         self.assertEqual(self.started, ["какая погода в Москве?"])
 
     async def test_own_name_from_speakers_ignored(self):
-        # «Привет! Я Аянами…» из колонок — это не зовут
+        # «Привет! Я Астра…» из колонок — это не зовут
         self.d.voice.idle.clear()
-        self.d.voice.said.append((__import__("time").monotonic(), "Привет! Я Аянами."))
-        self.heard = ["Привет, я Аянами."] * 5
+        self.d.voice.said.append((__import__("time").monotonic(), "Привет! Я Астра."))
+        self.prompted = ["Привет, я Астра."] * 5
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 3.0), ("quiet", 0.5)]))
         self.assertEqual(self.started, [])
 
     async def test_name_while_thinking_cancels_old_answer(self):
         self.d.job = asyncio.create_task(asyncio.sleep(30))
-        self.heard = ["Аянами, стоп"]
+        self.heard = ["Астра, стоп"]
         await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 0.8), ("quiet", 3.0)]))
         await asyncio.sleep(0)
         self.assertTrue(self.d.job.cancelled())

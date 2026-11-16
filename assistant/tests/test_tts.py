@@ -112,9 +112,11 @@ class SpeakableTest(unittest.TestCase):
         self.assertIn("ар-ти-экс", speakable("RTX 4070"))
 
     def test_name(self):
-        # Silero ставит ударение сам и не туда — «Аян+ами», как говорят по-русски
-        self.assertEqual(speakable("Привет! Я Аянами."), "Привет! Я Аян+ами.")
-        self.assertEqual(speakable("Ayanami, привет"), "аян+ами, привет")
+        # ударение в имени — на первый слог, «+Астра»; «остра» и «пастра» не трогаем
+        self.assertEqual(speakable("Привет! Я Астра."), "Привет! Я +Астра.")
+        self.assertEqual(speakable("Позови Астру"), "Позови +Астру")
+        self.assertEqual(speakable("Astra, привет"), "+астра, привет")
+        self.assertEqual(speakable("пастра остра"), "пастра остра")
 
 
 class SayTest(unittest.IsolatedAsyncioTestCase):

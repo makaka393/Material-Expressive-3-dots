@@ -38,7 +38,7 @@ class RouteTest(unittest.TestCase):
 
 
 class DefaultWordsTest(unittest.TestCase):
-    """Слова по умолчанию: «Аянами» — активатор, «морковь» — в Claude (любая форма)."""
+    """Слова по умолчанию: «Астра» — активатор, «морковь» — в Claude (любая форма)."""
 
     def test_morkov_forms(self):
         for t in ("морковь, почему небо синее", "Морковка, почему небо синее", "морковку почему небо синее"):
@@ -46,7 +46,7 @@ class DefaultWordsTest(unittest.TestCase):
 
     def test_name_then_morkov(self):
         from glass_assistant.router import wake
-        rest = wake("Аянами, морковь, почему небо синее?", config.wake_words(config.DEFAULTS))
+        rest = wake("Астра, морковь, почему небо синее?", config.wake_words(config.DEFAULTS))
         self.assertEqual(route(rest, config.DEFAULTS), Route("claude", "почему небо синее?", False))
 
     def test_quotes_stripped(self):
@@ -56,12 +56,12 @@ class DefaultWordsTest(unittest.TestCase):
     def test_name_latin(self):
         # Whisper иногда пишет имя латиницей
         from glass_assistant.router import wake
-        self.assertEqual(wake("Ayanami, выкрути яркость на максимум.", config.wake_words(config.DEFAULTS)),
+        self.assertEqual(wake("Astra, выкрути яркость на максимум.", config.wake_words(config.DEFAULTS)),
                          "выкрути яркость на максимум.")
 
     def test_name_plain_is_local(self):
         from glass_assistant.router import wake
-        rest = wake("Аянами, выкрути яркость на максимум", config.wake_words(config.DEFAULTS))
+        rest = wake("Эй, Астра, выкрути яркость на максимум", config.wake_words(config.DEFAULTS))
         self.assertEqual(route(rest, config.DEFAULTS), Route("local", "выкрути яркость на максимум", False))
 
 
@@ -75,52 +75,67 @@ class StripWordTest(unittest.TestCase):
 
 
 class NameTest(unittest.TestCase):
-    """Имя ассистента — «Аянами», оно же слово-активатор."""
+    """Имя ассистента — «Астра», зовут «Эй, Астра» (пользователь, 2026-11-16; до этого «Аянами»)."""
 
     def test_name(self):
-        self.assertEqual(config.NAME, "Аянами")
+        self.assertEqual(config.NAME, "Астра")
         self.assertNotIn("name", config.DEFAULTS)
 
     def test_heard_forms(self):
         from glass_assistant.router import wake
-        for heard, rest in [("Аянами, громче", "громче"), ("Аянами.", ""), ("Ayanami, громче", "громче"),
-                            ("Альянами, громче", "громче"), ("- Аянами, какая погода?", "какая погода?"),
-                            ("«Аянами, следующий трек»", "следующий трек"), ("эй, Аянами", ""), ("Так, Аянами, громче.", "громче.")]:
+        for heard, rest in [("Эй, Астра, громче", "громче"), ("Эй, Астра!", ""), ("Астра, громче", "громче"),
+                            ("Астра.", ""), ("Astra, громче", "громче"), ("Hey, Astra, громче", "громче"),
+                            ("Хей, Астра, какая погода?", "какая погода?"), ("Эй-Астра, громче", "громче"),
+                            ("- Астра, какая погода?", "какая погода?"), ("Астро, громче", "громче"),
+                            ("«Эй, Астра, следующий трек»", "следующий трек"), ("Так, Астра, громче.", "громче.")]:
             self.assertEqual(wake(heard, config.wake_words(config.DEFAULTS)), rest, heard)
+
+    def test_ey_merges_with_name(self):
+        # без подсказки Whisper сливает «эй» с именем: «Эй, гастра!», «Эй, Вастра!» (синтез Silero, 2026-11-16)
+        from glass_assistant.router import wake
+        w = config.wake_words(config.DEFAULTS)
+        for heard, rest in [("Эй, гастра!", ""), ("Эй, Вастра!", ""), ("Эй, Гастро, включи музыку.", "включи музыку.")]:
+            self.assertEqual(wake(heard, w, strict=True), rest, heard)
+        # без «эй» такие слова — не имя
+        for heard in ("Гастрит замучил", "Вастра", "кастрюля на плите"):
+            self.assertIsNone(wake(heard, w, strict=True), heard)
 
     def test_name_at_end_takes_question_before(self):
         from glass_assistant.router import wake
         w = config.wake_words(config.DEFAULTS)
-        self.assertEqual(wake("Какая погода, Аянами?", w), "Какая погода")
-        self.assertEqual(wake("Слушай, громче, Аянами!", w), "громче")
-        self.assertEqual(wake("Ну и дела. Аянами.", w), "")              # другое предложение — только имя
-        self.assertEqual(wake("Будет солнечно, Аянами", w, before=False), "")   # перебили — её речь не вопрос
+        self.assertEqual(wake("Какая погода, Астра?", w), "Какая погода")
+        self.assertEqual(wake("Слушай, громче, Астра!", w), "громче")
+        self.assertEqual(wake("Ну и дела. Астра.", w), "")              # другое предложение — только имя
+        self.assertEqual(wake("Будет солнечно, Астра", w, before=False), "")   # перебили — её речь не вопрос
 
     def test_strict_name_only_at_edges(self):
         # strict — при живом вызове: имя первым словом (после «эй», «так», «ну») или последним. Упоминание
         # посреди фразы — разговор о ней, не вызов: «…беда. Аянами очень часто активируется» будило (2026-10-26)
         from glass_assistant.router import wake
         w = config.wake_words(config.DEFAULTS)
-        for heard in ("Так, смотри, в чем беда. Аянами очень часто активируется типа в нихуя.",
-                      "Смотри, в чем беда. Аянами очень часто активируется", "я вчера говорил Аянами про погоду"):
+        for heard in ("Так, смотри, в чем беда. Астра очень часто активируется типа в нихуя.",
+                      "Смотри, в чем беда. Астра очень часто активируется", "я вчера говорил Астра про погоду"):
             self.assertIsNone(wake(heard, w, strict=True), heard)
-        for heard, rest in [("Аянами, громче", "громче"), ("Так, Аянами, громче.", "громче."), ("эй, Аянами", ""),
-                            ("Ну, Аянами, какая погода?", "какая погода?"), ("Какая погода, Аянами?", "Какая погода"),
-                            ("- Аянами, следующий трек", "следующий трек")]:
+        for heard, rest in [("Астра, громче", "громче"), ("Так, Астра, громче.", "громче."), ("эй, Астра", ""),
+                            ("Ну, Астра, какая погода?", "какая погода?"), ("Какая погода, Астра?", "Какая погода"),
+                            ("- Астра, следующий трек", "следующий трек")]:
             self.assertEqual(wake(heard, w, strict=True), rest, heard)
         # без strict (своё имя в её речи — эхо) — по всей фразе, как раньше
-        self.assertEqual(wake("Я Аянами, твой ассистент", w), "твой ассистент")
+        self.assertEqual(wake("Я Астра, твой ассистент", w), "твой ассистент")
 
     def test_old_names_retired(self):
         from glass_assistant.router import wake
-        for heard in ("Обсидиан, громче", "Ирис, громче", "Аврора, громче", "Вега, громче", "Рей, громче"):
+        for heard in ("Обсидиан, громче", "Ирис, громче", "Аянами, громче", "Вега, громче", "Рей, громче"):
             self.assertIsNone(wake(heard, config.wake_words({**config.DEFAULTS, "name": "Ирис"})), heard)
 
     def test_no_false_names(self):
+        # похожие слова в фразах без имени (синтез → Whisper: «Австралию», «Астрология», «астрал», «Острая»)
         from glass_assistant.router import wake
-        for heard in ("Лас-Вегас красивый", "а я на ней", "а я нами доволен", "Аяна пришла", "Аня, громче",
-                      "рейс задержали на час", "альянс распался", "его нет дома"):
-            self.assertIsNone(wake(heard, config.wake_words(config.DEFAULTS)), heard)
+        for heard in ("Поехали в Австралию летом.", "Астрология - это ерунда.", "Это просто астрал какой-то.",
+                      "Острая еда мне не нравится.", "Я купил острый соус.", "Ну и страшная история.",
+                      "Опять эта страница не грузится.", "Эй, а сколько сейчас времени?", "Эй, стой, подожди меня!",
+                      "Австро-Венгрия распалась", "Астрахань далеко"):
+            self.assertIsNone(wake(heard, config.wake_words(config.DEFAULTS), strict=True), heard)
 
     def test_extra_wake_words_kept(self):
         cfg = {**config.DEFAULTS, "wake_words": ["джарвис"]}
