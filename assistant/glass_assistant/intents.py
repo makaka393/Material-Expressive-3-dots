@@ -132,9 +132,27 @@ NAME_Q = re.compile(r"(а )?(как )?(тебя|вас) зовут|как (тв�
 WHO_Q = re.compile(r"(а )?(кто ты|ты кто)( такая| такой| вообще)?|с кем я (говорю|разговариваю)")
 
 
+# «сколько букв р в слове пересмотреть» — модель букв не видит (слово для неё — пара кусочков) и уверенно
+# отвечала «три» (eval 2026-11-16); считаем сами
+LETTERS_Q = re.compile(r"сколько (?:раз )?(?:букв[аы]?|символов) [«\"']?(\w)[»\"']? в слове [«\"']?(\w+)[»\"']?")
+FEW = {1: "одна", 2: "две", 3: "три", 4: "четыре"}
+
+
+def letters(text: str) -> str | None:
+    m = LETTERS_Q.search(text.lower().replace("ё", "е"))
+    if not m:
+        return None
+    ch, word = m.groups()
+    n = word.count(ch)
+    noun = "буква" if n % 10 == 1 and n % 100 != 11 else "буквы" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "букв"
+    return f"В слове «{word}» {FEW.get(n, n)} {noun} «{ch}»." if n else f"В слове «{word}» нет буквы «{ch}»."
+
+
 def about(text: str, lang: str = "ru") -> str | None:
     """Ответ на «как тебя зовут» / «кто ты», если фраза целиком об этом; иначе None."""
     t = _norm(text)
+    if lang != "en" and (n := letters(text)):
+        return n
     if NAME_Q.fullmatch(t):
         return "My name is Astra." if lang == "en" else f"Меня зовут {config.NAME}."
     if WHO_Q.fullmatch(t):

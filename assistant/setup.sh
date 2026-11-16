@@ -29,10 +29,11 @@ for v in en/en_US/lessac/medium/en_US-lessac-medium en/en_US/ryan/medium/en_US-r
         get "https://huggingface.co/rhasspy/piper-voices/resolve/main/$v.$ext" "$A/models/tts/piper/$(basename "$v").$ext"
     done
 done
-get https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf "$A/models/llm/gemma-4-E4B-it-Q4_K_M.gguf"
+# мозг Астры — Qwen3.6-35B-A3B (MoE, ~22 ГБ): эксперты в ОЗУ (нужно ~24 ГБ свободной), остальное — ~2,8 ГБ видеопамяти
+get https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf "$A/models/llm/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
 # зрение («что на экране»): проектор картинок, работает на процессоре (look.py)
-get https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/mmproj-F16.gguf "$A/models/llm/gemma-4-E4B-mmproj-F16.gguf"
-command -v llama-server >/dev/null || echo "!! нет llama-server — поставь llama.cpp-cuda (AUR), иначе ответит только Claude"
+get https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/mmproj-F16.gguf "$A/models/llm/Qwen3.6-35B-A3B-mmproj-F16.gguf"
+command -v llama-server >/dev/null || echo "!! нет llama-server — поставь llama.cpp-cuda (AUR), иначе Астра не ответит"
 
 echo "== whisper.cpp (CUDA)"
 if [ ! -x "$A/src/whisper.cpp/build/bin/whisper-server" ]; then

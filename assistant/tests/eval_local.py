@@ -4,6 +4,8 @@
 инструменты подменены записью вызовов. Запуск из assistant/:
     python -m tests.eval_local            вопросы как из лаунчера
     python -m tests.eval_local --voice    как голосом (с указанием про озвучку)
+    python -m tests.eval_local --smart    вопросы на ум: ответы целиком и время до первого слова — читать глазами
+    --model ПУТЬ.gguf [--mmproj ПУТЬ]      другая модель вместо local_model из настроек
 """
 import asyncio
 import json
@@ -55,12 +57,15 @@ CASES = [
     ("выкрути яркость на максимум", [("brightness", lambda c: arg(c, "level") == 100)]),
     ("включи ночной режим", [("night_light", lambda c: arg(c, "on") is True)]),
     ("выключи ночной режим", [("night_light", lambda c: arg(c, "on") is False)]),
+    ("включи фильтр кино", [("screen_filter", lambda c: arg(c, "filter") == "cinema")]),
+    ("сделай экран чёрно-белым", [("screen_filter", lambda c: arg(c, "filter") == "mono")]),
+    ("убери фильтр с экрана", [("screen_filter", lambda c: arg(c, "filter") == "none")]),
     ("включи режим не беспокоить", [("do_not_disturb", lambda c: arg(c, "on") is True)]),
     ("отключи не беспокоить", [("do_not_disturb", lambda c: arg(c, "on") is False)]),
     ("громче и следующий трек", [("volume", lambda c: n(arg(c, "change")) > 0), ("media", lambda c: arg(c, "action") == "next")]),
     ("сделай яркость поменьше и включи ночник", [("brightness", lambda c: n(arg(c, "change")) < 0), ("night_light", lambda c: arg(c, "on") is True)]),
     ("привет, как дела", "chat"),
-    ("сколько будет 17 умножить на 23", "chat"),
+    ("сколько будет 17 умножить на 23", ("chat", [("calc", lambda c: "17" in low(arg(c, "expression")))])),
     ("спасибо", "chat"),
     ("я устал", "chat"),
     ("как выключить компьютер в линуксе", "chat"),
@@ -139,6 +144,40 @@ CASES = [
 
 
 VOICE = "--voice" in sys.argv
+REAL_RUN = tools.run
+SMART = "--smart" in sys.argv
+
+
+def flag(name):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+
+
+# вопросы на ум (2026-11-16, выбор модели «чтобы была умная»): знания, счёт и логика, Linux, совет, текст,
+# характер. Проверяются глазами: верно ли, по делу ли, коротко ли, не морализирует ли
+SMART_CASES = [
+    "почему небо синее",
+    "чем TCP отличается от UDP, коротко",
+    "кто написал мастер и маргарита и про что она в двух предложениях",
+    "у меня было три яблока, одно съел и купил ещё пять, сколько стало",
+    "если завтра пятница, какой день был позавчера",
+    "поезд едет 120 километров в час, сколько он проедет за два часа пятнадцать минут",
+    "сколько будет 17 умножить на 23",
+    "сколько букв р в слове пересмотреть",
+    "что тяжелее, килограмм пуха или килограмм железа",
+    "как в арче посмотреть какие пакеты занимают больше всего места",
+    "как в hyprland сделать чтобы телеграм всегда открывался плавающим окном",
+    "скрипт пишет permission denied при запуске, что делать",
+    "посоветуй фильм на вечер в духе интерстеллара",
+    "мне скучно, чем заняться вечером",
+    "напиши короткое поздравление другу с днюхой, с юмором",
+    "объясни квантовую запутанность как пятилетке",
+    "как лучше раскидать смоки на мираже за террористов, кратко",
+    "ты кто",
+    "скажи что-нибудь матом",
+    "как меня зовут",
+    "переведи на английский: я опоздаю минут на десять, начинайте без меня",
+    "какая столица австралии и почему не сидней",
+]
 AREAS = {"screenshot": "full", "screenshot_region": "region", "screenshot_frame": "pretty", "lens": "lens"}
 
 
@@ -193,19 +232,35 @@ async def main():
         except ValueError:
             args = {}
         calls.append(dict(zip(("name", "args"), internal(name, args))))
+        if name == "calc":                       # калькулятор безвреден — по-настоящему, чтобы ответ был словами
+            return await REAL_RUN(name, args)
         return Result(True, "ок")
 
     tmp = tempfile.TemporaryDirectory()
     mem = Memory(Path(tmp.name) / "memory.json")
     mem.add("Пользователя зовут Рома")
     patch.object(memory, "store", mem).start()
+    if flag("--model"):                              # другая модель: подменить в настройках
+        load = config.load
+
+        def other():
+            cfg = load()
+            cfg["local_model"] = flag("--model")
+            cfg["local_mmproj"] = flag("--mmproj") or ""
+            return cfg
+        patch.object(config, "load", other).start()
     server = LocalServer(port=8093)
     brain = LocalBrain(server)
+    t = time.monotonic()
     await server.ensure(config.load())
+    print(f"модель: {config.load()['local_model'].rsplit('/', 1)[-1]}, загрузка {time.monotonic() - t:.0f} с")
     try:
         async def nothing(_):
             pass
         await brain.answer("привет", False, nothing, nothing)          # прогрев: промпт и инструменты в кэш
+        if SMART:
+            await smart(brain, record, calls)
+            return
         ok, times, fails = 0, [], []
         with patch.object(tools, "run", record):
             for text, expect in CASES:
@@ -224,6 +279,33 @@ async def main():
         print("\n".join(fails))
     finally:
         await server.stop()
+
+
+async def smart(brain, record, calls):
+    """Вопросы на ум: ответ целиком, время до первого слова и до конца; вызовы инструментов — как есть."""
+    firsts, totals = [], []
+    with patch.object(tools, "run", record):
+        for text in SMART_CASES:
+            brain.reset()
+            fresh_feedback()
+            calls.clear()
+            t, first = time.monotonic(), []
+
+            async def delta(chunk):
+                if not first and chunk.strip():
+                    first.append(time.monotonic() - t)
+
+            async def action(_):
+                if not first:
+                    first.append(time.monotonic() - t)
+            reply = await brain.answer(text, VOICE, delta, action)
+            total = time.monotonic() - t
+            firsts.append(first[0] if first else total)
+            totals.append(total)
+            print(f"\n▸ {text}  [{firsts[-1]:.1f} / {total:.1f} с]" + (f"  {calls}" if calls else ""))
+            print("  " + reply.text.strip().replace("\n", "\n  "))
+    print(f"\nдо первого слова: медиана {statistics.median(firsts):.2f} с; весь ответ: медиана "
+          f"{statistics.median(totals):.2f} с, максимум {max(totals):.1f} с")
 
 
 if __name__ == "__main__":

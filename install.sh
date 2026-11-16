@@ -52,6 +52,15 @@ get_font MaterialSymbolsRounded.ttf "MaterialSymbolsRounded*.ttf" \
   "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.ttf"
 fc-cache -f "$FONTS" >/dev/null 2>&1 || true
 
+# ───────────── Anime4K — шейдеры для аниме в mpv (Ctrl+1…6, см. config/mpv/input.conf)
+A4K="$HOME/.config/mpv/shaders"
+if [ ! -f "$A4K/Anime4K_Clamp_Highlights.glsl" ]; then
+  echo "   качаю Anime4K"; mkdir -p "$A4K"; T=$(mktemp -d)
+  curl -fsSL -o "$T/a4k.zip" https://github.com/bloc97/Anime4K/releases/download/v4.0.1/Anime4K_v4.0.zip \
+    && bsdtar -xf "$T/a4k.zip" -C "$A4K" || echo "!! Anime4K не скачался — mpv работает и без него"
+  rm -rf "$T"
+fi
+
 # ───────────── обои для примера → папка из Theme.qml
 WD=$(grep -oP 'wallpaperDir:.*\+\s*"\K[^"]+' "$HOME/.config/quickshell/glass/Theme.qml" 2>/dev/null | head -n1 || true)
 WD="$HOME${WD:-/Pictures/Wallpapers}"

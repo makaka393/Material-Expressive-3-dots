@@ -9,6 +9,16 @@ local ok, colors = pcall(dofile, home .. "/.cache/matugen/colors-hyprland.lua")
 if not ok or type(colors) ~= "table" then
     colors = { border_active = "rgba(ffffffaa)", border_inactive = "rgba(00000088)" }
 end
+-- рамка активного окна: градиент темы tertiary → primary → tertiary — по кругу он медленно вращается
+-- (анимация borderangle ниже), три точки — чтобы оборот шёл без шва
+if colors.tertiary and colors.primary then
+    colors.border_active = { colors = { colors.tertiary, colors.primary, colors.tertiary }, angle = 45 }
+end
+-- «rgb(72abd9)» → «rgba(72abd940)»: мягкая тень активного окна в цвет темы (tertiary светлее primary)
+local function tint(rgb, alpha)
+    local hex = type(rgb) == "string" and rgb:match("^rgb%((%x+)%)$")
+    return hex and ("rgba(" .. hex .. alpha .. ")") or "rgba(00000088)"
+end
 
 
 ------------------
@@ -91,10 +101,11 @@ hl.config({
         active_opacity   = 0.80,
         inactive_opacity = 0.70,
         shadow = {
-            enabled      = true,
-            range        = 12,
-            render_power = 3,
-            color        = "rgba(00000088)",
+            enabled        = true,
+            range          = 18,
+            render_power   = 3,
+            color          = tint(colors.tertiary, "38"),   -- активное окно — едва заметное свечение темы
+            color_inactive = "rgba(00000077)",
         },
     },
 
@@ -136,11 +147,14 @@ hl.curve("m3exit",     { type = "bezier", points = { {0.30, 0.00}, {0.80, 0.15} 
 -- мягкое появление слоёв (rofi и т.п.)
 hl.curve("softBounce", { type = "bezier", points = { {0.34, 1.45}, {0.64, 1} } })
 hl.curve("smoothOut",  { type = "bezier", points = { {0.36, 0}, {0.66, -0.56} } })
+hl.curve("glassLinear", { type = "bezier", points = { {0, 0}, {1, 1} } })
 
 hl.animation({ leaf = "windowsIn",     enabled = true, speed = 5,   bezier = "m3spatial", style = "popin 86%" })
 hl.animation({ leaf = "windowsOut",    enabled = true, speed = 2.2, bezier = "m3exit",    style = "popin 90%" })
 hl.animation({ leaf = "windowsMove",   enabled = true, speed = 4.5, bezier = "m3spatial" })
 hl.animation({ leaf = "border",        enabled = true, speed = 3,   bezier = "m3effects" })
+-- градиент рамки активного окна медленно идёт по кругу: оборот за 20 с — живо, но не отвлекает
+hl.animation({ leaf = "borderangle",   enabled = true, speed = 200, bezier = "glassLinear", style = "loop" })
 hl.animation({ leaf = "fade",          enabled = true, speed = 2.5, bezier = "m3effects" })
 hl.animation({ leaf = "workspaces",    enabled = true, speed = 4.5, bezier = "m3spatial", style = "slide" })
 hl.animation({ leaf = "layersIn",      enabled = true, speed = 4,   bezier = "softBounce", style = "popin 88%" })

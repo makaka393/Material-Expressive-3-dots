@@ -76,5 +76,5 @@ async def _run(name: str, args) -> Result:
         return Result(False, f"Не получилось: {e}")
 
 
-from . import apps, info, media, movie, power, remember, shell, system, timers, windows  # noqa: E402,F401 — регистрируют свои инструменты
+from . import apps, calc, info, media, movie, power, remember, shell, system, timers, windows  # noqa: E402,F401 — регистрируют свои инструменты
 from . import public  # noqa: E402,F401 — укрупнённые инструменты для модели

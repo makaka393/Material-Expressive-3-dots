@@ -32,7 +32,18 @@ SYSTEM = """Ты — голосовой ассистент на компьюте
 CANT_TEXT = "Пока так не умею."
 DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 HISTORY_IDLE = 120               # с: разговор с локальной моделью короткий — «а теперь громче»
-STAMP = re.compile(r"^\s*\[[^\]]*\]\s*")
+# большая модель (MoE) держит разговор: 10 минут и 12 реплик — «а что он ещё снял?» через пару минут понятно
+HISTORY_IDLE_BIG, HISTORY_TURNS_BIG = 600, 12
+# ей же — строки, которые маленькую сбивали: профиль пользователя целиком (config.about) и как говорить. Без них
+# Qwen отвечала списками на пол-экрана и отказывалась материться («Я не использую ненормативную лексику»)
+BIG = ("\nОтвечаешь как в разговоре: обычно одно-три предложения, без списков, заголовков и markdown. Спросили, как "
+       "что-то сделать на компьютере, — коротко и команда одним блоком. Мат — нормально, если пользователь сам так "
+       "говорит или просит; без нравоучений. Посчитать сложнее, чем в уме (умножение, проценты, скорость и время), — "
+       "через calc.")
+# в начале ответа — метка «[дата, время]» (модель её повторяет) или пометка в скобках «(не переспрашивай)»,
+# «(не усложняй, объясняй как пятилетке)»: Qwen так пересказывает себе указания — вслух это не говорят
+# Их бывает несколько подряд: «[2026-11-16 18:40, понедельник] [не используй markdown] Матом не буду»
+STAMP = re.compile(r"^(\s*(\[[^\]]*\]|\([^)\n]{0,80}\)))+\s*")
 # «Блокирую экран.» без вызова инструмента — модель только пообещала; переспрашиваем с обязательным вызовом
 CLAIM = re.compile(r"^((хорошо|конечно|ладно|окей|ок|сейчас|с удовольствием),?\s*)?(я\s+)?(блокирую|заблокирую|"
                    r"включаю|включу|выключаю|выключу|отключаю|отключу|выполняю|перезагружаю|запускаю|запущу|"
@@ -54,6 +65,17 @@ FRESH = re.compile(r"\b(курс|сколько стоит|цена|цены|н�
 # вызов, написанный текстом: «power off», «suggest_claude{}», «media{"action": …» — тоже переспрашиваем.
 # Ассистент отвечает по-русски, так что короткий текст из одной латиницы — не ответ
 PSEUDO = re.compile(r"[\x20-\x7e]*[A-Za-z][\x20-\x7e]*")
+# но перевод («переведи на английский: …») — тоже латиница: вызов от ответа отличают скобки и «_» или
+# два-три слова без точки в конце («power off», «Suggest Claude»). Раньше перевод уходил в переспрос
+# с обязательным вызовом — «Пока так не умею.» через 37 с (большая модель, 2026-11-16)
+CALLISH = re.compile(r"[{}()_=\[\]]")
+
+
+def pseudo(head: str) -> bool:
+    head = head.strip()
+    if not PSEUDO.fullmatch(head):
+        return False
+    return bool(CALLISH.search(head)) or len(head.split()) <= 3 and not re.search(r"[.!?…]$", head)
 # выход для переспроса: с обязательным вызовом и без него модель хватает любой инструмент
 # (на «открой браузер» выключила «не беспокоить»)
 NOTHING = {"type": "function", "function": {
@@ -62,6 +84,46 @@ NOTHING = {"type": "function", "function": {
 
 
 MODES = (["-ngl", "99", "-fit", "off"], ["--fit", "on"], ["-ngl", "8", "-fit", "off"], ["-ngl", "0", "-fit", "off"])
+# MoE (Qwen3.6-35B-A3B, Gemma 4 26B-A4B): внимание и общие веса — на видеокарте (~1–2 ГБ), эксперты — в ОЗУ
+# (--cpu-moe): на токен читается только 3–4 млрд активных параметров, и большая модель идёт на 8 ГБ рядом с
+# голосами VoiceStudio и Whisper. --fit не годится: он забирает всю свободную видеопамять, и потом не грузится
+# Whisper. Не влезло и это — целиком на процессоре
+# Qwen3.6-35B-A3B (замер 2026-11-16): так — 2,8 ГБ видеопамяти и 25 токенов/с; выходной слой (словарь 248 тыс.)
+# в ОЗУ — 2,2 ГБ и 16 токенов/с. Рядом с VoiceStudio (~2,4 ГБ), Whisper (~1 ГБ) и рабочим столом (~2,2 ГБ) на 8 ГБ
+# остаётся ~2,6 ГБ — какой режим, решает свободная видеопамять перед запуском (MOE_NEED).
+# Длинный промпт (выдача поиска, снимок экрана) считается на видеокарте: веса экспертов едут туда по шине
+# пачкой — -ub 1024: 1450 токенов за 4 с (с -ub 128 — 14,5 с, +60 МБ видеопамяти). Короткую реплику дешевле
+# посчитать процессором: GGML_OP_OFFLOAD_MIN_BATCH=200 (20 токенов — 0,55 с вместо 0,93 с), выдача поиска на
+# ~400 токенов — по-прежнему на видеокарте, 1,8 с
+MOE_MODES = (["-ngl", "99", "--cpu-moe", "-ub", "1024", "-b", "2048", "-fit", "off"],
+             ["-ngl", "99", "--cpu-moe", "-ub", "1024", "-b", "2048", "-ot", "output\\.weight=CPU", "-fit", "off"],
+             ["-ngl", "0", "-fit", "off"])
+MOE_NEED = (3050, 2450, 0)                         # МиБ свободной видеопамяти под каждый режим, с запасом
+MOE_ENV = {"GGML_OP_OFFLOAD_MIN_BATCH": "200"}
+MOE = re.compile(r"\d+B-A\d+B", re.I)             # «35B-A3B», «26B-A4B» в имени файла
+
+
+def moe(path: str) -> bool:
+    return bool(MOE.search(os.path.basename(path or "")))
+
+
+async def free_vram() -> int | None:
+    """Свободная видеопамять, МиБ (nvidia-smi); не узнали — None."""
+    try:
+        p = await asyncio.create_subprocess_exec("nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits",
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(p.communicate(), 5)
+        return int(out.split()[0])
+    except (OSError, ValueError, IndexError, asyncio.TimeoutError):
+        return None
+
+
+def moe_modes(free: int | None) -> tuple:
+    """Режимы запуска MoE по порядку, начиная с того, что влезает в свободную видеопамять."""
+    if free is None:
+        return MOE_MODES
+    first = next((i for i, need in enumerate(MOE_NEED) if free >= need), len(MOE_MODES) - 1)
+    return MOE_MODES[first:]
 
 
 @dataclass
@@ -79,7 +141,29 @@ def system(cfg) -> str:
     # вместо вызова (eval 83/90 против 79/80) — характер в коротких ответах и голосе, а здесь только имя
     # «Я большая языковая модель от Google», отказ сказать матерное слово, нравоучения (журнал 2026-10-22) —
     # строкой после имени: в списке правил она делала её «другом», который обещает вместо вызова (eval 87/90)
-    return base + f"\nТебя зовут {config.NAME}. Не называй себя языковой моделью и не упоминай Google. Говори просто, как друг, без морали." + english + config.about(cfg, short=True) + memory.store.prompt()
+    big = moe(cfg.get("local_model", ""))
+    return (base + f"\nТебя зовут {config.NAME}. Не называй себя языковой моделью и не упоминай Google. Говори просто, "
+            "как друг, без морали." + (BIG if big else "") + english + config.about(cfg, short=not big)
+            + memory.store.prompt())
+
+
+# Qwen при температуре 0,2 раз зациклилась: «[не используй markdown] [коротко] …» на 26 с (eval 2026-11-16).
+# Совет авторов (temperature 0,7, presence_penalty 1,5) ломал факты: «столица Австралии — кенгури-гроув».
+# Середина: 0,3 и лёгкий presence_penalty; от повторов страхует looping()
+SAMPLING_BIG = {"temperature": 0.3, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.5}
+
+
+def looping(text: str) -> bool:
+    """Модель повторяет одно и то же: последние 24 знака встречаются в ответе 4 раза и больше."""
+    if len(text) < 160:
+        return False
+    tail = text[-24:]
+    return len(tail.strip()) > 4 and text.count(tail) >= 4
+
+
+def turns(cfg) -> int:
+    """Сколько реплик помнит разговор."""
+    return max(cfg["local_history_turns"], HISTORY_TURNS_BIG) if moe(cfg.get("local_model", "")) else cfg["local_history_turns"]
 
 
 def hint(near: list) -> str:
@@ -117,7 +201,8 @@ class LocalServer:
                 raise RuntimeError("локальная модель не установлена")
             # сначала целиком в видеопамять (втрое быстрее); не влезла (игра, Waydroid) — что влезет:
             # --fit on иногда падает (GGML_ASSERT), тогда 8 слоёв на видеокарте, а нет — только процессор
-            for mode in MODES:
+            modes = moe_modes(await free_vram()) if moe(cfg["local_model"]) else MODES
+            for mode in modes:
                 if await self._start(exe, cfg, mode):
                     return
             raise RuntimeError("Локальная модель не запустилась (см. logs/llama-server.log)")
@@ -126,13 +211,17 @@ class LocalServer:
         log = open(config.DATA / "logs/llama-server.log", "ab")
         vision = cfg.get("local_mmproj") or ""
         vision = ["--mmproj", vision, "--no-mmproj-offload"] if vision and os.path.exists(vision) else []
+        # MoE: потоки — по физическим ядрам (генерация упирается в память, лишние потоки мешают), разбор
+        # промпта — всеми; кэш разговора — q8_0: вдвое меньше видеопамяти, на ответах не заметно
+        big = ["-t", str(max(1, (os.cpu_count() or 2) // 2)), "-tb", str(os.cpu_count() or 1),
+               "-ctk", "q8_0", "-ctv", "q8_0"] if moe(cfg["local_model"]) else []
         self.proc = await asyncio.create_subprocess_exec(
             exe, "-m", cfg["local_model"], *vision, "--host", "127.0.0.1", "--port", str(self.port),
             "-c", "8192", "-np", "1", "-fa", "auto", "--jinja", "--reasoning", "off", "--no-webui",
-            *mode,
-            stdout=log, stderr=log)
+            *big, *mode, *cfg.get("local_args", []),
+            stdout=log, stderr=log, env={**os.environ, **MOE_ENV} if big else None)
         async with httpx2.AsyncClient() as http:
-            for _ in range(240):                          # до минуты: модель грузится с диска
+            for _ in range(720):                          # до трёх минут: большая модель грузится с диска в ОЗУ
                 if self.proc.returncode is not None:
                     return False
                 try:
@@ -170,12 +259,13 @@ class Gate:
     """Фильтр текста ответа: срезает метку «[дата, время]», которую модель любит повторять, и
     придерживает начало, пока не ясно, не пустое ли это обещание («Блокирую экран.»)."""
 
-    def __init__(self, english=False, hold=False):
+    def __init__(self, english=False, hold=False, judge=True):
         self.buf = ""
         self.open = False
         self.claimed = False
         self.english = english           # английский голос: латиница — это ответ, а не вызов текстом
         self.hold = hold                 # просьба сделать: текст — только в конце (flush), вдруг он вместо вызова
+        self.judge = judge               # False — только срезать метку и пометку (второй проход: вызовы уже были)
 
     def feed(self, chunk: str) -> str:
         if self.open:
@@ -185,11 +275,11 @@ class Gate:
         self.buf += chunk
         if self.hold:
             return ""
-        head = self.buf.lstrip()
-        if head.startswith("[") and "]" not in head and len(head) < 60:
-            return ""                                   # метка ещё не кончилась
+        head = STAMP.sub("", self.buf).lstrip()
+        if (head.startswith("[") and "]" not in head or head.startswith("(") and ")" not in head) and len(head) < 90:
+            return ""                                   # метка или пометка ещё не кончилась
         head = STAMP.sub("", self.buf)
-        if len(head) < 20 and not CLAIM.match(head):
+        if len(head) < 20 and not (self.judge and CLAIM.match(head)):
             return ""                                   # мало текста, чтобы понять
         return self._decide(head)
 
@@ -199,7 +289,7 @@ class Gate:
         return self._decide(STAMP.sub("", self.buf))
 
     def _decide(self, head: str) -> str:
-        if CLAIM.match(head) or (not self.english and len(head.strip()) <= 60 and PSEUDO.fullmatch(head.strip())):
+        if self.judge and CLAIM.match(head) or (not self.english and len(head.strip()) <= 60 and pseudo(head)):
             self.claimed = True
             return ""
         self.open = True
@@ -224,7 +314,8 @@ class LocalBrain:
         """Ход с учёбой на ошибках (feedback.py): «нет, …» и переформулировки отмечают промах прошлого хода,
         поправку — «Запомнить?» в конце ответа."""
         cfg = config.load()
-        if self.history and time.monotonic() - self.last > HISTORY_IDLE:
+        idle = HISTORY_IDLE_BIG if moe(cfg.get("local_model", "")) else HISTORY_IDLE
+        if self.history and time.monotonic() - self.last > idle:
             self.history = []
         fb = feedback.store
         begin = fb.begin(text)
@@ -253,7 +344,7 @@ class LocalBrain:
         if about:                                # «как тебя зовут» — без модели (intents.about)
             await on_delta(about)
             self.history = (self.history + [[{"role": "user", "content": self.stamp(text)},
-                                             {"role": "assistant", "content": about}]])[-cfg["local_history_turns"]:]
+                                             {"role": "assistant", "content": about}]])[-turns(cfg):]
             self.last = time.monotonic()
             return Reply(about, [])
         learned = lessons.store.exact(text)
@@ -327,7 +418,7 @@ class LocalBrain:
             actions.append(action)
             results.append(res.data or res.show or ("ок" if res.ok else "ошибка"))
             await on_action(action)
-            read = read or bool(res.data)
+            read = read or bool(res.data and res.ok)
 
         if any(not a["ok"] for a in actions) and not any(a["name"] == "power" for a in actions):
             # инструмент не справился («нет такой программы») — один раз дать модели исправиться по ошибке
@@ -348,7 +439,7 @@ class LocalBrain:
                                            "function": {"name": c["name"], "arguments": c["arguments"]}}
                                           for c in calls]} if calls else {})}]
         turn += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
-        self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
+        self.history = (self.history + [turn])[-turns(cfg):]
         self.last = time.monotonic()
         return Reply(reply_text, actions)
 
@@ -382,12 +473,17 @@ class LocalBrain:
                           "tool_calls": [{"id": c["id"], "type": "function",
                                           "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]}]
         follow += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
-        parts = []
+        parts, gate = [], Gate(judge=False)
 
         async def out(chunk):
-            parts.append(chunk)
-            await on_delta(chunk)
+            chunk = gate.feed(chunk)
+            if chunk:
+                parts.append(chunk)
+                await on_delta(chunk)
         _, again = await self._complete(follow, out)
+        if rest := gate.flush():
+            parts.append(rest)
+            await on_delta(rest)
         actions = []
         for c in again:
             res = await tools.run(c["name"], c["arguments"])
@@ -414,7 +510,7 @@ class LocalBrain:
                     {"id": cid, "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
                     for cid, c, _ in msgs]}]
         turn += [{"role": "tool", "tool_call_id": cid, "content": res.show or ("ок" if res.ok else "ошибка")} for cid, _, res in msgs]
-        self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
+        self.history = (self.history + [turn])[-turns(cfg):]
         self.last = time.monotonic()
         return Reply("", actions)
 
@@ -437,7 +533,7 @@ class LocalBrain:
             say = say.replace("Забыла", "Забыл")
         await on_delta(say)
         self.history = (self.history + [[{"role": "user", "content": self.stamp(text)},
-                                         {"role": "assistant", "content": say}]])[-cfg["local_history_turns"]:]
+                                         {"role": "assistant", "content": say}]])[-turns(cfg):]
         self.last = time.monotonic()
         return Reply(say, [])
 
@@ -463,12 +559,17 @@ class LocalBrain:
                           "tool_calls": [{"id": c["id"], "type": "function",
                                           "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]}]
         follow += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
-        parts = []
+        parts, gate = [], Gate(judge=False)
 
         async def out(chunk):
-            parts.append(chunk)
-            await on_delta(chunk)
+            chunk = gate.feed(chunk)
+            if chunk:
+                parts.append(chunk)
+                await on_delta(chunk)
         await self._complete(follow, out, tool_choice="none")
+        if rest := gate.flush():
+            parts.append(rest)
+            await on_delta(rest)
         return "".join(parts)
 
     async def _fast(self, text, name, args, cfg, on_action) -> Reply:
@@ -479,7 +580,7 @@ class LocalBrain:
         call = {"id": "fast_0", "type": "function", "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
         turn = [{"role": "user", "content": self.stamp(text)}, {"role": "assistant", "content": None, "tool_calls": [call]},
                 {"role": "tool", "tool_call_id": "fast_0", "content": res.show or ("ок" if res.ok else "ошибка")}]
-        self.history = (self.history + [turn])[-cfg["local_history_turns"]:]
+        self.history = (self.history + [turn])[-turns(cfg):]
         self.last = time.monotonic()
         return Reply("", [action])
 
@@ -487,6 +588,8 @@ class LocalBrain:
         """Потоковый запрос; текст — в on_text по кускам, вызовы собираются из кусков. → (текст, вызовы)."""
         body = {"messages": msgs, "tools": tools.openai_tools() + list(extra), "stream": True, "temperature": 0.2,
                 "max_tokens": 600, "cache_prompt": True}
+        if moe(config.load().get("local_model", "")):
+            body.update(SAMPLING_BIG)
         if tool_choice:
             body["tool_choice"] = tool_choice
         parts, calls = [], {}
@@ -508,6 +611,9 @@ class LocalBrain:
                         c["arguments"] += f.get("arguments") or ""
                     if delta.get("content"):
                         parts.append(delta["content"])
+                        if looping("".join(parts)):
+                            print("локальная модель зациклилась — обрываю:", "".join(parts)[-80:], flush=True)
+                            break
                         if on_text:
                             await on_text(delta["content"])
         return "".join(parts), [calls[i] for i in sorted(calls)]

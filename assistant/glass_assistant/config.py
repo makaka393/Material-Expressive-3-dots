@@ -46,11 +46,13 @@ DEFAULTS = {
     "language": "ru",
     "history_turns": 20,         # столько реплик помнит разговор, потом начинает заново
     "history_idle_min": 10,      # и после такой паузы
-    # Q3_K_M (~2,3 ГБ видеопамяти) вместо Q4_K_M (~3,3): рядом с голосами VoiceStudio (~2,5 ГБ) и Whisper на 8 ГБ
-    # Q4 не помещалась — падала на 8 слоёв на видеокарте, в 3 раза медленнее (2026-10-27)
-    "local_model": str(DATA / "models/llm/gemma-4-E4B-it-Q3_K_M.gguf"),
-    # проектор картинок (зрение, look.py): на процессоре — на видеокарте ему не хватило памяти рядом с моделью
-    "local_mmproj": str(DATA / "models/llm/gemma-4-E4B-mmproj-F16.gguf"),
+    # Qwen3.6-35B-A3B (MoE, 3 млрд активных из 35): эксперты в ОЗУ, остальное на видеокарте — ~2,7 ГБ, как была
+    # Gemma 4 E4B Q3_K_M, но намного умнее (2026-11-16, «чтобы была пиздец умная»): команды 91/93, знания, счёт
+    # через calc, перевод. Gemma 4 26B-A4B — 90/93, но 3,2 ГБ и медленнее (18 токенов/с против 23). Прежняя Gemma
+    # E4B лежит рядом: "local_model" в assistant.json — путь к ней
+    "local_model": str(DATA / "models/llm/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"),
+    # проектор картинок (зрение, look.py): на процессоре — на видеокарте ему не хватает памяти рядом с моделью
+    "local_mmproj": str(DATA / "models/llm/Qwen3.6-35B-A3B-mmproj-F16.gguf"),
     "local_idle_min": 30,        # локальная модель выгружается из видеопамяти после простоя
     "local_history_turns": 6,    # столько реплик помнит разговор с локальной моделью
     "whisper_model": str(DATA / "models/whisper/ggml-large-v3-turbo-q5_0.bin"),

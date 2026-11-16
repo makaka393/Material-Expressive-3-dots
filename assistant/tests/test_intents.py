@@ -82,3 +82,14 @@ class MovieIntentTest(unittest.TestCase):
             self.assertEqual(match(q), ("movie", {}), q)
         for q in ("выключи компьютер", "включи кино", "выключи звук"):
             self.assertNotEqual((match(q) or ("",))[0], "movie", q)
+
+
+class LettersTest(unittest.TestCase):
+    """«Сколько букв р в слове пересмотреть» — считаем сами: модель букв не видит."""
+
+    def test_count(self):
+        from glass_assistant.intents import about
+        self.assertEqual(about("сколько букв р в слове пересмотреть"), "В слове «пересмотреть» две буквы «р».")
+        self.assertEqual(about("Сколько букв «а» в слове «абракадабра»?"), "В слове «абракадабра» 5 букв «а».")
+        self.assertEqual(about("сколько букв я в слове дом"), "В слове «дом» нет буквы «я».")
+        self.assertEqual(about("сколько буквы о в слове молоко"), "В слове «молоко» три буквы «о».")

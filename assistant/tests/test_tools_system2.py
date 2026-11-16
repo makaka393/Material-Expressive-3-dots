@@ -74,6 +74,29 @@ class ShellTest(Calls):
         self.assertEqual(self.calls, [("sh", "nmcli", "radio", "wifi", "off"), ("sh", "bluetoothctl", "power", "on")])
 
 
+class ScreenFilterTest(Calls):
+    """«Включи фильтр кино», «сделай экран чёрно-белым», «убери фильтр» — IPC оболочки (ScreenFilter.qml)."""
+
+    async def test_set_and_strength(self):
+        r = await tools.run("screen_filter", {"filter": "cinema", "strength": 70})
+        self.assertEqual(self.calls, [("qs", "filter", "set", "cinema"), ("qs", "filter", "strength", "0.7")])
+        self.assertTrue(r.ok)
+        self.assertIn("Кино", r.show)
+
+    async def test_off(self):
+        r = await tools.run("screen_filter", {"filter": "none"})
+        self.assertEqual(self.calls, [("qs", "filter", "off")])
+        self.assertEqual(r.show, "Фильтр экрана выключен")
+
+    async def test_strength_clamped(self):
+        await tools.run("screen_filter", {"filter": "mono", "strength": 500})
+        self.assertEqual(self.calls[-1], ("qs", "filter", "strength", "1.0"))
+
+    async def test_visible_to_model(self):
+        names = [t["function"]["name"] for t in tools.openai_tools()]
+        self.assertIn("screen_filter", names)
+
+
 class InfoTest(Calls):
     async def test_time_and_date(self):
         with patch.object(info, "now", lambda: datetime(2026, 10, 18, 14, 5)):
@@ -251,3 +274,20 @@ class PowerTest(Calls):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalcTest(unittest.IsolatedAsyncioTestCase):
+    """Счёт — точно, инструментом: модель без размышлений путала (120 км/ч × 2 ч 15 мин = «300»)."""
+
+    async def test_basic(self):
+        r = await tools.run("calc", {"expression": "120*2.25"})
+        self.assertTrue(r.ok)
+        self.assertEqual(r.data, "120*2.25 = 270")
+        self.assertEqual((await tools.run("calc", {"expression": "17 × 23"})).data, "17 × 23 = 391")
+        self.assertEqual((await tools.run("calc", {"expression": "10/4"})).data, "10/4 = 2,5")
+        self.assertEqual((await tools.run("calc", {"expression": "sqrt(2)"})).data, "sqrt(2) = 1,41421")
+
+    async def test_rejects_code(self):
+        for bad in ("__import__('os').system('ls')", "open('/etc/passwd')", "9**999999", "1/0", "x+1", ""):
+            r = await tools.run("calc", {"expression": bad})
+            self.assertFalse(r.ok, bad)

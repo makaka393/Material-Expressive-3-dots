@@ -11,6 +11,10 @@ from glass_assistant.intents import match as real_match          # до подм
 from glass_assistant.local import Gate, LocalBrain, LocalServer, Reply
 from glass_assistant.tools.base import Result, Tool
 
+# прежняя плотная модель (Gemma 4 E4B): тесты цепочки запуска и строк для маленькой модели — на ней;
+# по умолчанию теперь MoE (Qwen3.6-35B-A3B) — её отдельно (BigModelTest)
+DENSE = {**config.DEFAULTS, "local_model": "/models/gemma-4-E4B-it-Q3_K_M.gguf"}
+
 
 def text(s):
     return {"content": s}
@@ -84,7 +88,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         await self.llama.start()
         self.addAsyncCleanup(self.llama.close)
         # здесь проверяется путь через модель; быстрый путь (шаблоны) — в своём тесте
-        for p in (patch.dict(tools.TOOLS, TEST_TOOLS), patch("glass_assistant.config.load", return_value=dict(config.DEFAULTS)),
+        for p in (patch.dict(tools.TOOLS, TEST_TOOLS), patch("glass_assistant.config.load", return_value=dict(DENSE)),
                   patch("glass_assistant.local.intents.match", lambda text: None)):
             p.start()
             self.addCleanup(p.stop)
@@ -236,7 +240,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
     async def test_name_in_system_prompt(self):
         # имя одно — «Астра»; старое «name» в assistant.json («Ирис») не действует
         self.llama.replies = [[text("а")]]
-        with patch("glass_assistant.config.load", return_value={**config.DEFAULTS, "name": "Ирис", "voice": "baya"}):
+        with patch("glass_assistant.config.load", return_value={**DENSE, "name": "Ирис", "voice": "baya"}):
             await self.ask("расскажи анекдот")
         first = self.llama.bodies[0]["messages"][0]["content"]
         # только имя и только в конце: «Ты — <имя>… о себе в женском роде» в начале делало модель болтливой —
@@ -384,6 +388,23 @@ class GateTest(unittest.TestCase):
         for chunks in (["power off"], ["Suggest Claude"], ["suggest_claude{}"], ['media{"act', 'ion": "next"}']):
             self.assertEqual(self.run_gate(chunks), ("", True), chunks)
 
+    def test_leading_note_stripped(self):
+        # Qwen пересказывает себе указания в скобках в начале ответа — это не говорят
+        self.assertEqual(self.run_gate(["(не переспрашивай)\n\nСтало 7 ", "яблок."]), ("Стало 7 яблок.", False))
+        self.assertEqual(self.run_gate(["(не усложняй) Представь два кубика."]), ("Представь два кубика.", False))
+        self.assertEqual(self.run_gate(["[2026-11-16 18:40, понедельник]\n[не ", "используй markdown] Матом не буду, Рома."]),
+                         ("Матом не буду, Рома.", False))
+
+    def test_second_pass_gate_only_strips(self):
+        g = Gate(judge=False)
+        out = "".join(g.feed(c) for c in ["[2026-11-16 18:36, понедельник]\n", "Открываю телеграм."]) + g.flush()
+        self.assertEqual(out, "Открываю телеграм.")
+
+    def test_translation_is_answer(self):
+        # «переведи на английский: …» — ответ латиницей, а не вызов текстом
+        for t in ("I'll be about ten minutes late, start without me.", "Good morning!", "See you tomorrow."):
+            self.assertEqual(self.run_gate([t]), (t, False), t)
+
     def test_memory_claims_are_claims(self):
         # «Я забыл информацию о машине.» без вызова forget — пустое обещание
         for t in ("Я забыл информацию о твоей машине.", "Запомнил, тебя зовут Рома.", "Хорошо, запоминаю.",
@@ -423,7 +444,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             p.start()
             self.addCleanup(p.stop)
         self.server = LocalServer(port=self.llama.port)
-        self.cfg = dict(config.DEFAULTS)
+        self.cfg = dict(DENSE)
 
     async def test_flags(self):
         await self.server.ensure(self.cfg)
@@ -476,3 +497,69 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BigModelTest(unittest.IsolatedAsyncioTestCase):
+    """MoE (Qwen3.6-35B-A3B): эксперты в ОЗУ, режим — по свободной видеопамяти; промпт и разговор длиннее."""
+
+    def test_moe_detected(self):
+        from glass_assistant.local import moe
+        self.assertTrue(moe(config.DEFAULTS["local_model"]))
+        self.assertTrue(moe("/m/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf"))
+        self.assertFalse(moe(DENSE["local_model"]))
+
+    def test_modes_by_free_vram(self):
+        from glass_assistant.local import MOE_MODES, moe_modes
+        self.assertEqual(moe_modes(4000), MOE_MODES)                    # влезает целиком
+        self.assertEqual(moe_modes(2500)[0], MOE_MODES[1])              # выходной слой — в ОЗУ
+        self.assertIn("output\\.weight=CPU", moe_modes(2500)[0])
+        self.assertEqual(moe_modes(800), MOE_MODES[2:])                 # только процессор
+        self.assertEqual(moe_modes(None), MOE_MODES)                    # не узнали — пробуем по порядку
+
+    async def test_flags(self):
+        exec_ = AsyncMock(side_effect=lambda *a, **k: FakeProc())
+        llama = FakeLlama()
+        await llama.start()
+        self.addAsyncCleanup(llama.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "logs").mkdir()
+        for p in (patch("glass_assistant.local.asyncio.create_subprocess_exec", exec_),
+                  patch("glass_assistant.local.shutil.which", return_value="/usr/bin/llama-server"),
+                  patch("glass_assistant.local.os.path.exists", return_value=True),
+                  patch("glass_assistant.local.free_vram", AsyncMock(return_value=3500)),
+                  patch("glass_assistant.config.DATA", Path(tmp.name))):
+            p.start()
+            self.addCleanup(p.stop)
+        await LocalServer(port=llama.port).ensure(dict(config.DEFAULTS))
+        args = list(exec_.await_args.args)
+        self.assertIn("--cpu-moe", args)
+        self.assertNotIn("output\\.weight=CPU", args)
+        self.assertEqual(args[args.index("-ctk") + 1], "q8_0")
+        self.assertEqual(args[args.index("-ub") + 1], "1024")
+        self.assertEqual(exec_.await_args.kwargs["env"]["GGML_OP_OFFLOAD_MIN_BATCH"], "200")
+
+    def test_prompt_has_profile_and_style(self):
+        from glass_assistant.local import system
+        cfg = {**config.DEFAULTS, "about": "Пользователя зовут Рома, пишет неформально."}
+        big = system(cfg)
+        self.assertIn("О пользователе: Пользователя зовут Рома", big)
+        self.assertIn("одно-три предложения", big)
+        self.assertIn("Мат — нормально", big)
+        self.assertIn("болгарскую музыку", big)
+        small = system({**cfg, "local_model": DENSE["local_model"]})
+        self.assertNotIn("Рома", small)
+        self.assertNotIn("Мат", small)
+
+    def test_longer_conversation(self):
+        from glass_assistant.local import turns
+        self.assertEqual(turns(config.DEFAULTS), 12)
+        self.assertEqual(turns(DENSE), DENSE["local_history_turns"])
+
+
+class LoopTest(unittest.TestCase):
+    def test_looping(self):
+        from glass_assistant.local import looping
+        self.assertTrue(looping("Посмотри. " + "[не используй markdown] [коротко] " * 6))
+        self.assertFalse(looping("Посмотри «Прибытие» — там тоже космос, время и глубокая история. " * 2))
+        self.assertFalse(looping("ок"))
