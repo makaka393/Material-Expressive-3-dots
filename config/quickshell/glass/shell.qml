@@ -7,6 +7,8 @@ ShellRoot {
     readonly property bool glassBlur: Blur.want
     // игровой режим и без gamemoderun (см. Games.qml)
     readonly property bool gaming: Games.playing
+    // фильтр всего экрана (см. ScreenFilter.qml)
+    readonly property string screenFilter: ScreenFilter.applied
 
     Variants {
         model: Quickshell.screens

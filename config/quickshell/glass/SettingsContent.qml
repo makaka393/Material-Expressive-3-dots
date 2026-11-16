@@ -11,7 +11,7 @@ Item {
     property string section: "look"
     // высота окна под раздел: AOD длинный (два ряда часов), «Язык» короткий
     // не ниже меню слева: у выключенной Веги раздел короткий, и «Язык» вылезал за край окна
-    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "assistant" ? asPage.wantHeight : Theme.m3 ? 830 : 930)
+    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "assistant" ? asPage.wantHeight : section === "display" ? displayPage.wantHeight : Theme.m3 ? 830 : 930)
 
     readonly property string wallSrc: Quickshell.env("HOME") + "/.cache/matugen/wallpaper"
     readonly property string frameSrc: Quickshell.env("HOME") + "/.cache/matugen/frame.png"
@@ -314,6 +314,7 @@ Item {
             spacing: 4
             Repeater {
                 model: [{ id: "look", icon: "palette", t: I18n.t("Оформление", "Appearance") },
+                        { id: "display", icon: "tonality", t: I18n.t("Экран", "Display") },
                         { id: "aod", icon: "bedtime", t: "Always On Display" },
                         { id: "assistant", icon: "auto_awesome", t: I18n.t("Ассистент", "Assistant") },
                         { id: "lang", icon: "translate", t: I18n.t("Язык", "Language") }]
@@ -565,6 +566,138 @@ Item {
                     MouseArea { id: bmMouse; anchors.fill: parent; z: -1; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bm.pick() }
                 }
             }
+        }
+    }
+
+    // ── справа: раздел «Экран» — фильтры всего экрана (ScreenFilter, shaders/filters.glsl)
+    Item {
+        id: displayPage
+        visible: root.section === "display"
+        anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
+        readonly property int wantHeight: Math.ceil(24 + strengthHint.y + strengthHint.height + 40)
+
+        IconButton {
+            anchors { top: parent.top; right: parent.right; topMargin: -6; rightMargin: -6 }
+            icon: "close"; size: 40; iconSize: 22
+            onClicked: root.close()
+        }
+        Column {
+            width: parent.width - 60
+            spacing: 4
+            Label { text: I18n.t("Экран", "Display"); size: 26; weight: 750; elide: Text.ElideNone }
+            Label { width: parent.width; text: I18n.t("Фильтр на весь экран — окна, игры в окне, видео. Ночной режим работает поверх.",
+                                                      "A filter over the whole screen — windows, videos, everything. Night light works on top.")
+                    size: 14; color: Theme.fgVariant; wrapMode: Text.Wrap; elide: Text.ElideNone }
+        }
+
+        Label { id: filterTitle; y: 100; text: I18n.t("Фильтр", "Filter"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+
+        // плитки: обои через тот же шейдер, что и весь экран, с выбранной силой
+        Grid {
+            id: filterGrid
+            anchors { top: filterTitle.bottom; topMargin: 12 }
+            columns: 4
+            spacing: 14
+            readonly property real tileW: (displayPage.width - spacing * (columns - 1)) / columns
+            Repeater {
+                model: ScreenFilter.filters
+                Item {
+                    id: ft
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: ScreenFilter.mode === index
+                    width: filterGrid.tileW
+                    height: ftPrev.height + 66
+                    scale: ftMouse.pressed ? 0.95 : 1
+                    Behavior on scale { Anim { kind: "fast" } }
+
+                    Rectangle {
+                        x: -4; y: -4
+                        width: ftPrev.width + 8; height: ftPrev.height + 8
+                        radius: ftPrev.radius + 4
+                        color: "transparent"
+                        border.width: 3; border.color: Theme.primary
+                        opacity: ft.on ? 1 : 0
+                        Behavior on opacity { Anim { kind: "effects" } }
+                    }
+                    ClippingRectangle {
+                        id: ftPrev
+                        width: parent.width
+                        height: Math.round(width * 0.62)
+                        radius: ft.on ? 14 : 24
+                        color: Theme.surface
+                        Behavior on radius { Anim { kind: "fast" } }
+                        Image {
+                            id: ftImg
+                            anchors.fill: parent
+                            source: root.previewSrc !== "" ? "file://" + root.previewSrc : ""
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.width: 360
+                            asynchronous: true
+                            visible: false
+                        }
+                        ShaderEffect {
+                            anchors.fill: parent
+                            visible: ftImg.status === Image.Ready
+                            property variant source: ftImg
+                            property real mode: ft.index
+                            property real strength: ScreenFilter.strength
+                            fragmentShader: "shaders/filter.frag.qsb"
+                        }
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: ft.index === 0
+                            name: "block"; size: 26; color: Qt.alpha("white", 0.75)
+                        }
+                    }
+                    Rectangle {
+                        anchors { right: ftPrev.right; bottom: ftPrev.bottom; margins: 8 }
+                        width: 26; height: 26; radius: 13
+                        color: Theme.primary
+                        opacity: ft.on ? 1 : 0
+                        scale: ft.on ? 1 : 0.3
+                        Behavior on opacity { Anim { kind: "effects" } }
+                        Behavior on scale { Anim { kind: "fast" } }
+                        Icon { anchors.centerIn: parent; name: "check"; size: 17; weight: 700; color: Theme.primaryFg }
+                    }
+                    Column {
+                        anchors { top: ftPrev.bottom; topMargin: 8; left: parent.left; right: parent.right }
+                        spacing: 1
+                        Label { text: ft.modelData.t; size: 14; weight: 700; color: ft.on ? Theme.primaryText : Theme.fg; elide: Text.ElideNone }
+                        Label { width: parent.width; text: ft.modelData.s; size: 11; color: Theme.fgVariant
+                                wrapMode: Text.Wrap; maximumLineCount: 2 }
+                    }
+                    MouseArea { id: ftMouse; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Config.screenFilter = ft.index }
+                }
+            }
+        }
+
+        Label { id: strengthTitle; anchors { top: filterGrid.bottom; topMargin: 22 }
+            text: I18n.t("Сила", "Strength"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+        BigSlider {
+            id: strengthSlider
+            anchors { top: strengthTitle.bottom; topMargin: 10 }
+            width: parent.width
+            icon: "tune"
+            from: 0.2
+            to: 1.0
+            step: 0.05
+            value: ScreenFilter.strength
+            text: Math.round(ScreenFilter.strength * 100) + "%"
+            opacity: ScreenFilter.mode === 0 ? 0.4 : 1
+            enabled: ScreenFilter.mode !== 0
+            Behavior on opacity { Anim { kind: "effects" } }
+            onMoved: v => Config.screenFilterStrength = Math.round(v * 100) / 100
+        }
+        Row {
+            id: strengthHint
+            anchors { top: strengthSlider.bottom; topMargin: 14 }
+            spacing: 8
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "sports_esports"; size: 18; color: Theme.fgVariant }
+            Label { anchors.verticalCenter: parent.verticalCenter; width: displayPage.width - 26
+                    text: Games.playing ? I18n.t("Идёт игра — фильтр выключен, вернётся сам", "A game is running — the filter is off and comes back by itself")
+                                        : I18n.t("В играх фильтр выключается сам: ни одного лишнего кадра", "Games turn the filter off by themselves: no extra frame cost")
+                    size: 12; color: Theme.fgVariant; wrapMode: Text.Wrap; elide: Text.ElideNone }
         }
     }
 
