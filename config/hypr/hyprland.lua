@@ -14,6 +14,11 @@ end
 if colors.tertiary and colors.primary then
     colors.border_active = { colors = { colors.tertiary, colors.primary, colors.tertiary }, angle = 45 }
 end
+-- «rgb(a06ae2)» → «rgba(a06ae238)»: мягкое свечение активного окна в цвет темы (tertiary светлее primary)
+local function tint(rgb, alpha)
+    local hex = type(rgb) == "string" and rgb:match("^rgb%((%x+)%)$")
+    return hex and ("rgba(" .. hex .. alpha .. ")") or "rgba(00000088)"
+end
 
 
 ------------------
@@ -95,15 +100,15 @@ hl.config({
         },
         active_opacity   = 0.80,
         inactive_opacity = 0.70,
-        -- тень — вниз, как от света сверху: вверх она достаёт на 14 − 6 = 8 px, ровно в отступ до бара.
-        -- Раньше (и с тенью в цвет темы) она заходила под острова бара, и их стекло снизу светлело, а сверху
-        -- оставалось тёмным — «обрывалось на половине» (пользователь, 2026-11-16)
+        -- свечение активного окна в цвет темы (пользователю нравится) — но сдвинуто вниз: вверх достаёт на
+        -- 14 − 6 = 8 px, ровно в отступ до бара. С range 18 без сдвига оно заходило под острова бара, и их стекло
+        -- снизу светлело, а сверху оставалось тёмным — «обрывалось на половине» (пользователь, 2026-11-16)
         shadow = {
             enabled        = true,
             range          = 14,
             offset         = { 0, 6 },
             render_power   = 3,
-            color          = "rgba(00000088)",
+            color          = tint(colors.tertiary, "38"),
             color_inactive = "rgba(00000077)",
         },
     },
