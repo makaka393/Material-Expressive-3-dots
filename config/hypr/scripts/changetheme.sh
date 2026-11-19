@@ -175,6 +175,9 @@ if systemctl -q is-enabled sddm 2>/dev/null && [ -d "$SDDM_USER" ] && [ -w "$SDD
 fi
 ) >/dev/null 2>&1 &
 disown
+# подсветка клавиатуры (OpenRGB) — в цвет, с которого строилась тема; в фоне: OpenRGB думает несколько секунд
+[ -x "$HOME/.config/hypr/scripts/kbd-color.sh" ] && command -v openrgb >/dev/null \
+  && setsid -f "$HOME/.config/hypr/scripts/kbd-color.sh" ${COLOR:+"$COLOR"} >/dev/null 2>&1
 # Quickshell перечитает ~/.cache/matugen/colors.json сам
 
 timeout 2 notify-send -a changetheme -i "${SRC:-preferences-desktop-theme}" \
