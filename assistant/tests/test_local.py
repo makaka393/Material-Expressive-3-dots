@@ -597,3 +597,61 @@ class LoopTest(unittest.TestCase):
         self.assertTrue(looping("Посмотри. " + "[не используй markdown] [коротко] " * 6))
         self.assertFalse(looping("Посмотри «Прибытие» — там тоже космос, время и глубокая история. " * 2))
         self.assertFalse(looping("ок"))
+
+
+class GeminiTest(unittest.IsolatedAsyncioTestCase):
+    """brain = gemini: тот же разговор и инструменты — в OpenAI-совместимый API Gemini; не вышло — своя модель."""
+
+    async def asyncSetUp(self):
+        ran.clear()
+        self.remote, self.llama = FakeLlama(), FakeLlama()
+        for f in (self.remote, self.llama):
+            await f.start()
+            self.addAsyncCleanup(f.close)
+        self.cfg = {**DENSE, "brain": "gemini", "gemini_url": self.remote.url + "/v1beta/openai/chat/completions"}
+        for p in (patch.dict(tools.TOOLS, TEST_TOOLS), patch("glass_assistant.config.load", return_value=self.cfg),
+                  patch("glass_assistant.local.intents.match", lambda text: None),
+                  patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.server = FakeServer(self.llama.url)
+        self.server.ensure = AsyncMock()
+        self.brain = LocalBrain(self.server)
+        fresh_feedback()
+
+    async def ask(self, q):
+        async def nothing(_):
+            pass
+        return await self.brain.answer(q, False, nothing, nothing)
+
+    async def test_goes_to_gemini(self):
+        self.remote.replies = [[text("Канберра.")]]
+        r = await self.ask("какая столица австралии")
+        self.assertEqual(r.text, "Канберра.")
+        body = self.remote.bodies[0]
+        self.assertEqual(body["model"], "gemini-3.6-flash")
+        self.assertNotIn("cache_prompt", body)
+        self.assertIn("одно-три предложения", body["messages"][0]["content"])     # полный промпт умной модели
+        self.server.ensure.assert_not_awaited()                                    # своя модель не грузится
+        self.assertEqual(self.llama.bodies, [])
+
+    async def test_tool_calls_without_index(self):
+        # Gemini присылает вызовы без index — разные id, разные вызовы
+        self.remote.replies = [[{"tool_calls": [{"id": "a", "function": {"name": "volume", "arguments": '{"change": 10}'}}]},
+                                {"tool_calls": [{"id": "b", "function": {"name": "volume", "arguments": '{"change": 5}'}}]}]]
+        await self.ask("громче и ещё громче")
+        self.assertEqual(ran, [{"change": 10}, {"change": 5}])
+
+    async def test_falls_back_to_local(self):
+        self.cfg["gemini_url"] = "http://127.0.0.1:9/nope"                         # никто не слушает
+        self.llama.replies = [[text("Своя модель.")]]
+        r = await self.ask("привет как дела")
+        self.assertEqual(r.text, "Своя модель.")
+        self.server.ensure.assert_awaited()
+
+    async def test_no_key_stays_local(self):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+            self.llama.replies = [[text("Локально.")]]
+            r = await self.ask("привет как дела")
+        self.assertEqual(r.text, "Локально.")
+        self.assertEqual(self.remote.bodies, [])

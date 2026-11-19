@@ -53,6 +53,11 @@ DEFAULTS = {
     "local_model": str(DATA / "models/llm/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"),
     # проектор картинок (зрение, look.py): на процессоре — на видеокарте ему не хватает памяти рядом с моделью
     "local_mmproj": str(DATA / "models/llm/Qwen3.6-35B-A3B-mmproj-F16.gguf"),
+    # мозг: "local" — своя модель (local_model), "gemini" — Gemini API (ключ GEMINI_API_KEY в ~/.config/glass/assistant.env;
+    # без ключа или когда Google не ответил — своя модель). Попробовать облако вместо своей — пользователь, 2026-11-19
+    "brain": "local",
+    "gemini_model": "gemini-3.6-flash",
+    "gemini_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     "local_idle_min": 30,        # локальная модель выгружается из видеопамяти после простоя
     "local_history_turns": 6,    # столько реплик помнит разговор с локальной моделью
     "whisper_model": str(DATA / "models/whisper/ggml-large-v3-turbo-q5_0.bin"),
@@ -184,6 +189,11 @@ def load() -> dict:
     # Claude убран по просьбе пользователя (2026-10-27): отвечает только Астра на локальной модели, без переключателя
     cfg["backend"] = "local"
     return cfg
+
+
+def gemini(cfg) -> bool:
+    """Думать в Gemini: выбрано в настройках и есть ключ."""
+    return cfg.get("brain") == "gemini" and bool(os.environ.get("GEMINI_API_KEY"))
 
 
 def has_key() -> bool:

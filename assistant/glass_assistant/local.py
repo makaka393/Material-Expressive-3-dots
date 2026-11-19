@@ -156,7 +156,7 @@ def system(cfg) -> str:
     # вместо вызова (eval 83/90 против 79/80) — характер в коротких ответах и голосе, а здесь только имя
     # «Я большая языковая модель от Google», отказ сказать матерное слово, нравоучения (журнал 2026-10-22) —
     # строкой после имени: в списке правил она делала её «другом», который обещает вместо вызова (eval 87/90)
-    big = moe(cfg.get("local_model", ""))
+    big = smart(cfg)
     return (base + f"\nТебя зовут {config.NAME}. Не называй себя языковой моделью и не упоминай Google. Говори просто, "
             "как друг, без морали." + (BIG if big else "") + english + config.about(cfg, short=not big)
             + memory.store.prompt())
@@ -176,9 +176,14 @@ def looping(text: str) -> bool:
     return len(tail.strip()) > 4 and text.count(tail) >= 4
 
 
+def smart(cfg) -> bool:
+    """Умная модель (MoE или Gemini): ей — полный промпт и долгий разговор."""
+    return config.gemini(cfg) or moe(cfg.get("local_model", ""))
+
+
 def turns(cfg) -> int:
     """Сколько реплик помнит разговор."""
-    return max(cfg["local_history_turns"], HISTORY_TURNS_BIG) if moe(cfg.get("local_model", "")) else cfg["local_history_turns"]
+    return max(cfg["local_history_turns"], HISTORY_TURNS_BIG) if smart(cfg) else cfg["local_history_turns"]
 
 
 def hint(near: list) -> str:
@@ -258,6 +263,8 @@ class LocalServer:
         return False
 
     async def warm(self, cfg):
+        if config.gemini(cfg):
+            return                                        # думает Gemini — видеопамять не трогаем
         try:
             await self.ensure(cfg)
             await self.prime(cfg)
@@ -349,7 +356,7 @@ class LocalBrain:
         """Ход с учёбой на ошибках (feedback.py): «нет, …» и переформулировки отмечают промах прошлого хода,
         поправку — «Запомнить?» в конце ответа."""
         cfg = config.load()
-        idle = HISTORY_IDLE_BIG if moe(cfg.get("local_model", "")) else HISTORY_IDLE
+        idle = HISTORY_IDLE_BIG if smart(cfg) else HISTORY_IDLE
         if self.history and time.monotonic() - self.last > idle:
             self.history = []
         fb = feedback.store
@@ -388,7 +395,8 @@ class LocalBrain:
         fast = intents.match(text)
         if fast:                                 # частая команда — без модели (и даже без её загрузки)
             return await self._fast(text, *fast, cfg, on_action)
-        await self.server.ensure(cfg)
+        if not config.gemini(cfg):
+            await self.server.ensure(cfg)
         extra, image, ctx = await self._context(text)   # ctx — про экран, буфер, что делал: ответ словами по справке
         # спрошено голосом или нет — запрос тот же: указание «ответ озвучат» сбивает модель, и вместо
         # вызова инструмента она пишет «Устанавливаю громкость…»; ответы и так короткие, числа словами
@@ -620,17 +628,39 @@ class LocalBrain:
         return Reply("", [action])
 
     async def _complete(self, msgs, on_text, tool_choice=None, extra=()):
-        """Потоковый запрос; текст — в on_text по кускам, вызовы собираются из кусков. → (текст, вызовы)."""
+        """Потоковый запрос; текст — в on_text по кускам, вызовы собираются из кусков. → (текст, вызовы).
+        Gemini (config.gemini) — тот же запрос в его OpenAI-совместимый API; не ответил до первого слова — своя модель."""
+        cfg = config.load()
+        if config.gemini(cfg):
+            try:
+                return await self._stream(msgs, on_text, tool_choice, extra, cfg, remote=True)
+            except (httpx2.HTTPError, OSError) as e:
+                print("gemini недоступен — отвечает своя модель:", repr(e)[:200], flush=True)
+                await self.server.ensure(cfg)
+        return await self._stream(msgs, on_text, tool_choice, extra, cfg, remote=False)
+
+    async def _stream(self, msgs, on_text, tool_choice, extra, cfg, remote):
         body = {"messages": msgs, "tools": tools.openai_tools() + list(extra), "stream": True, "temperature": 0.2,
-                "max_tokens": 600, "cache_prompt": True}
-        if moe(config.load().get("local_model", "")):
-            body.update(SAMPLING_BIG)
+                "max_tokens": 600}
+        headers = {}
+        if remote:
+            # у Gemini 3 размышления не выключаются — минимум; top_k, min_p, cache_prompt — только llama-server
+            body.update({"model": cfg["gemini_model"], "temperature": 0.3, "reasoning_effort": "low"})
+            headers = {"Authorization": "Bearer " + os.environ["GEMINI_API_KEY"]}
+            url = cfg["gemini_url"]
+        else:
+            body["cache_prompt"] = True
+            if moe(cfg.get("local_model", "")):
+                body.update(SAMPLING_BIG)
+            url = self.server.url + "/v1/chat/completions"
         if tool_choice:
             body["tool_choice"] = tool_choice
-        parts, calls = [], {}
-        async with httpx2.AsyncClient(timeout=httpx2.Timeout(120.0, connect=3.0)) as http:
-            async with http.stream("POST", self.server.url + "/v1/chat/completions", json=body) as r:
-                r.raise_for_status()
+        parts, calls, last = [], {}, None
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(120.0, connect=5.0)) as http:
+            async with http.stream("POST", url, json=body, headers=headers) as r:
+                if r.status_code >= 400:
+                    raise httpx2.HTTPStatusError(f"{r.status_code}: {(await r.aread())[:300]!r}", request=r.request,
+                                                 response=r)
                 async for line in r.aiter_lines():
                     if not line.startswith("data: ") or line == "data: [DONE]":
                         continue
@@ -639,7 +669,11 @@ class LocalBrain:
                     except (ValueError, KeyError, IndexError):
                         continue
                     for tc in delta.get("tool_calls") or []:
-                        c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                        i = tc.get("index")
+                        if i is None:                     # Gemini: index нет — новый id значит новый вызов
+                            i = len(calls) if tc.get("id") and tc.get("id") != last or not calls else len(calls) - 1
+                            last = tc.get("id") or last
+                        c = calls.setdefault(i, {"id": "", "name": "", "arguments": ""})
                         c["id"] = tc.get("id") or c["id"]
                         f = tc.get("function") or {}
                         c["name"] += f.get("name") or ""
@@ -647,7 +681,7 @@ class LocalBrain:
                     if delta.get("content"):
                         parts.append(delta["content"])
                         if looping("".join(parts)):
-                            print("локальная модель зациклилась — обрываю:", "".join(parts)[-80:], flush=True)
+                            print("модель зациклилась — обрываю:", "".join(parts)[-80:], flush=True)
                             break
                         if on_text:
                             await on_text(delta["content"])
