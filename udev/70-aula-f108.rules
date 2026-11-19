@@ -1,0 +1,3 @@
+# Aula F108 Pro по проводу (SONiX 0c45:800a): подсветку ставит f108-pro от пользователя (kbd-color.sh).
+# Номер 70: TAG uaccess работает, только если правило раньше 73-seat-late.rules — с 99 доступа не было
+SUBSYSTEM=="usb", ATTR{idVendor}=="0c45", ATTR{idProduct}=="800a", MODE="0660", TAG+="uaccess"

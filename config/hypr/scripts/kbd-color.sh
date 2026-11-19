@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# kbd-color.sh [#rrggbb|mono] — подсветка клавиатуры (Aula F108 Pro; OpenRGB видит её как «Keychron Gaming
-# Keyboard») в цвет темы. Зовёт changetheme.sh в фоне после смены обоев или цвета.
+# kbd-color.sh [#rrggbb|mono] — подсветка клавиатуры Aula F108 Pro в цвет темы. Зовёт changetheme.sh в фоне
+# после смены обоев или цвета. По проводу (USB 0c45:800a, SONiX) — утилитой f108-pro (github.com/parsiya/f108-pro,
+# собрана в ~/.local/bin; доступ — правило udev glass-dots/udev/70-aula-f108.rules). OpenRGB проводную F108 Pro не знает, а её
+# 2.4G-приёмник (05ac:024f) принимает за «Keychron Gaming Keyboard» и цвет молча теряет — он тут запасной путь.
 # Без аргумента — цвет, с которого matugen строил тему: выбранный в пикере (~/.cache/matugen/source) или первый
 # с обоев (source_color). Светодиод не умеет «тёмный»: оттенок и насыщенность — как у цвета, яркость — полная;
 # серое и «mono» — белым. Другую клавиатуру — KBD_DEVICE="имя или номер из openrgb --list-devices".
@@ -29,6 +31,12 @@ else:
     print("%02X%02X%02X" % tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s, 1.0)))
 PY
 )
-# OpenRGB ищет устройства несколько секунд — одна команда за раз, прошлую (быстрая смена обоев) снимаем
+# по проводу: статический режим, яркость 5 (максимум), скорость 0, цвет
+F108="$HOME/.local/bin/f108-pro"
+if [ -x "$F108" ] && grep -qsx 0c45 /sys/bus/usb/devices/*/idVendor && grep -qsx 800a /sys/bus/usb/devices/*/idProduct; then
+  exec timeout 15 "$F108" light static 5 0 $((16#${HEX:0:2})) $((16#${HEX:2:2})) $((16#${HEX:4:2}))
+fi
+# иначе — OpenRGB; он ищет устройства несколько секунд — одна команда за раз, прошлую (быстрая смена обоев) снимаем
+command -v openrgb >/dev/null || exit 0
 pkill -f "openrgb -d $DEV" 2>/dev/null
 exec timeout 40 openrgb -d "$DEV" -m static -c "$HEX" >/dev/null 2>&1
