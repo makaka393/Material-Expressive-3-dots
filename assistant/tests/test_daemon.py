@@ -685,7 +685,7 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
             await self.d.wake_listen(self.cfg, stream([("quiet", 0.5), ("loud", 1.0), ("quiet", 1.2), ("loud", 0.6),
                                                        ("quiet", 3.0)]))
         self.assertEqual(self.started, ["поставь будильник на семь"])
-        self.assertIn(("state", {"state": "listening", "wake": True, "key": False}), self.events)
+        self.assertIn(("state", {"state": "listening", "wake": True, "key": False, "brain": config.brain_label(self.cfg)}), self.events)
 
     async def test_name_with_question_no_rest(self):
         self.heard = ["Эй, Астра, какая погода?"]

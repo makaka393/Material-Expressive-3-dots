@@ -537,7 +537,7 @@ Item {
                                 Label {
                                     width: parent.width
                                     text: !Assistant.online ? I18n.t("служба не запущена", "service is not running")
-                                        : I18n.t("локальная модель · Gemma 4", "local model · Gemma 4")
+                                        : (Assistant.brain || I18n.t("своя модель", "local model"))
                                     size: 11; color: Qt.alpha(Theme.tertiaryContainerFg, 0.7)
                                 }
                             }

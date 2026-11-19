@@ -911,8 +911,8 @@ Item {
                 spacing: 4
                 Label { text: Assistant.name; size: 26; weight: 750; elide: Text.ElideNone }
                 Label { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; size: 14; color: Theme.fgVariant
-                        text: I18n.t("Скажи «Эй, Астра» или нажми Super+A — голосом, Super+Space и «?» — текстом. Отвечает локальная модель Gemma прямо на этом компьютере.",
-                                     "Say “Hey, Astra” or press Super+A to talk, Super+Space then “?” to type. A local Gemma model answers right on this computer.") }
+                        text: I18n.t("Скажи «Эй, Астра» или нажми Super+A — голосом, Super+Space и «?» — текстом. Отвечает своя модель на этом компьютере или Gemini.",
+                                     "Say “Hey, Astra” or press Super+A to talk, Super+Space then “?” to type. A local model or Gemini answers.") }
             }
 
             // ── главный тумблер: Вега вообще включена
@@ -950,18 +950,20 @@ Item {
                 Behavior on opacity { Anim { kind: "effects" } }
                 width: parent.width; height: 56
                 radius: 20
-                color: Assistant.online && Assistant.hasKey ? Theme.primaryContainer : Theme.glassChip
+                readonly property bool cloud: Assistant.brain.startsWith("Gemini")
+                color: Assistant.online ? Theme.primaryContainer : Theme.glassChip
                 Icon { id: asIcon; anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
-                       name: !Assistant.online ? "power_off" : Assistant.hasKey ? "cloud_done" : "key_off"; size: 22; fill: 1
-                       color: Assistant.online && Assistant.hasKey ? Theme.primaryContainerFg : Theme.fg }
+                       name: !Assistant.online ? "power_off" : asStatus.cloud ? "cloud_done" : "memory"; size: 22; fill: 1
+                       color: Assistant.online ? Theme.primaryContainerFg : Theme.fg }
                 Column {
                     anchors { left: asIcon.right; leftMargin: 12; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-                    Label { width: parent.width; size: 14; weight: 700; color: Assistant.online && Assistant.hasKey ? Theme.primaryContainerFg : Theme.fg
+                    Label { width: parent.width; size: 14; weight: 700; color: Assistant.online ? Theme.primaryContainerFg : Theme.fg
                             text: !Assistant.online ? I18n.t("Служба не запущена", "Service is not running")
-                                : I18n.t("Работает · Gemma 4 на этом компьютере", "Running · Gemma 4 on this computer") }
-                    Label { width: parent.width; size: 12; color: Assistant.online && Assistant.hasKey ? Qt.alpha(Theme.primaryContainerFg, 0.75) : Theme.fgVariant
+                                : I18n.t("Работает · ", "Running · ") + (Assistant.brain || "…") }
+                    Label { width: parent.width; size: 12; color: Assistant.online ? Qt.alpha(Theme.primaryContainerFg, 0.75) : Theme.fgVariant
                             text: !Assistant.online ? "systemctl --user start glass-assistant"
-                                : I18n.t("Ключ: ~/.config/glass/assistant.env → ANTHROPIC_API_KEY=…", "Key: ~/.config/glass/assistant.env → ANTHROPIC_API_KEY=…") }
+                                : asStatus.cloud ? I18n.t("В облаке Google; нет связи — ответит своя модель", "In Google's cloud; offline — the local model answers")
+                                : I18n.t("На этом компьютере, без интернета", "On this computer, no internet needed") }
                 }
             }
 
@@ -1027,6 +1029,8 @@ Item {
                            text: I18n.t("Звать по имени — «Эй, Астра»", "Wake by name — “Hey, Astra”") }
                 AsOption { width: parent.width; k: "speakVoice"; icon: "record_voice_over"
                            text: I18n.t("Отвечать голосом на голосовые вопросы", "Speak answers to voice questions") }
+                AsOption { width: parent.width; k: "cloud"; icon: "cloud"
+                           text: I18n.t("Думать в облаке — Gemini", "Think in the cloud — Gemini") }
 
                 // ── расширенные: тумблер раскрывает остальное
                 Item { width: 1; height: 4 }

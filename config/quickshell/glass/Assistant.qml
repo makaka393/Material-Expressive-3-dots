@@ -32,6 +32,7 @@ Singleton {
     readonly property bool online: sock.connected
     property string state: "idle"          // idle | listening | transcribing | thinking | speaking
     property bool hasKey: false            // у службы есть ключ Claude API
+    property string brain: ""              // кто думает: «Gemini · gemini-3.6-flash» или своя модель (служба, state)
     property real level: 0                 // громкость: микрофона, пока слушает, её голоса — пока говорит
     property var bands: [0.25, 0.25, 0.25, 0.25]   // и доли четырёх полос спектра (свет острова)
     property string heard: ""              // вопрос: распознанный или набранный
@@ -90,6 +91,7 @@ Singleton {
             if (ev.state === "idle" && (answer !== "" || error !== "")) linger.restart();
             state = ev.state;
             hasKey = !!ev.key;
+            brain = ev.brain || "";
             if (ev.state !== "listening") level = 0;
             break;
         case "level": level = ev.v; if (ev.b) bands = ev.b; break;
@@ -207,6 +209,7 @@ Singleton {
             property var claudeWords: ["морковь"]
             property string mic: ""
             property string about: ""                   // о пользователе — в промпт Claude (служба читает сама)
+            property bool cloud: false                  // думать в Gemini API (ключ GEMINI_API_KEY в assistant.env), иначе — своя модель
             property bool farMic: true                  // слушать через glass_vega_mic: шумодав, усиление, эхоподавление
         }
     }

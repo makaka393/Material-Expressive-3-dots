@@ -57,6 +57,8 @@ DEFAULTS = {
     # без ключа или когда Google не ответил — своя модель). Попробовать облако вместо своей — пользователь, 2026-11-19
     "brain": "local",
     "gemini_model": "gemini-3.6-flash",
+    # занята (503 «high demand») или лимит (429) — сначала эта, и только потом своя модель
+    "gemini_fallback": "gemini-3.5-flash-lite",
     "gemini_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     "local_idle_min": 30,        # локальная модель выгружается из видеопамяти после простоя
     "local_history_turns": 6,    # столько реплик помнит разговор с локальной моделью
@@ -186,9 +188,21 @@ def load() -> dict:
     # оболочка пишет ключи в camelCase (speakVoice), здесь — snake_case (speak_voice)
     for k, v in data.items():
         cfg[re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower()] = v
+    # тумблер оболочки «Думать в облаке» (cloud) — Gemini; brain — то же из файла руками. Оболочка перезаписывает
+    # assistant.json своими полями, и незнакомый ей brain терялся (2026-11-19)
+    if cfg.get("cloud"):
+        cfg["brain"] = "gemini"
     # Claude убран по просьбе пользователя (2026-10-27): отвечает только Астра на локальной модели, без переключателя
     cfg["backend"] = "local"
     return cfg
+
+
+def brain_label(cfg) -> str:
+    """Кто думает — для настроек и лаунчера: «Gemini · gemini-3.6-flash» или имя своей модели."""
+    if gemini(cfg):
+        return "Gemini · " + cfg.get("gemini_model", "")
+    name = Path(cfg.get("local_model", "")).name
+    return re.sub(r"(-UD)?-(Q\d|IQ\d).*$", "", name.removesuffix(".gguf")) or "local"
 
 
 def gemini(cfg) -> bool:

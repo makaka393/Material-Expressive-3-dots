@@ -168,6 +168,17 @@ def system(cfg) -> str:
 SAMPLING_BIG = {"temperature": 0.3, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.5}
 
 
+def sig(c) -> dict:
+    """Gemini 3 требует с каждым своим вызовом в истории его thought_signature (extra_content) — иначе 400
+    «Function call is missing a thought_signature»; llama-server лишнее поле пропускает."""
+    return {"extra_content": c["extra_content"]} if c.get("extra_content") else {}
+
+
+# вызовы, которые вставляем в историю сами (шаблоны, уроки), — без подписи; Gemini для таких советует эту заглушку
+SYNTH = {"extra_content": {"google": {"thought_signature": "skip_thought_signature_validator"}}}
+GEMINI_BUSY = 300               # с: столько не дёргать модель Gemini после 503/429
+
+
 def looping(text: str) -> bool:
     """Модель повторяет одно и то же: последние 24 знака встречаются в ответе 4 раза и больше."""
     if len(text) < 160:
@@ -341,6 +352,7 @@ class Gate:
 class LocalBrain:
     def __init__(self, server: LocalServer):
         self.server = server
+        self.busy = {}           # модель Gemini → до какого времени (monotonic) она занята (503/429)
         self.history = []        # реплики: [user, assistant, tool…] — списки сообщений OpenAI
         self.last = 0.0
 
@@ -478,7 +490,7 @@ class LocalBrain:
         if image:
             user = {"role": "user", "content": said + "\n[К вопросу был снимок экрана.]"}
         turn = [user, {"role": "assistant", "content": "".join(shown) or None,
-                       **({"tool_calls": [{"id": c["id"], "type": "function",
+                       **({"tool_calls": [{"id": c["id"], "type": "function", **sig(c),
                                            "function": {"name": c["name"], "arguments": c["arguments"]}}
                                           for c in calls]} if calls else {})}]
         turn += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
@@ -513,7 +525,7 @@ class LocalBrain:
         """Второй проход после ошибки инструмента: модель видит ошибки и может вызвать иначе или сказать, почему
         нельзя. Третьего прохода нет. → (новые действия, текст)."""
         follow = msgs + [{"role": "assistant", "content": "".join(shown) or None,
-                          "tool_calls": [{"id": c["id"], "type": "function",
+                          "tool_calls": [{"id": c["id"], "type": "function", **sig(c),
                                           "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]}]
         follow += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
         parts, gate = [], Gate(judge=False)
@@ -550,7 +562,7 @@ class LocalBrain:
             msgs.append((f"lesson_{i}", c, res))
         turn = [{"role": "user", "content": self.stamp(text)},
                 {"role": "assistant", "content": None, "tool_calls": [
-                    {"id": cid, "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                    {"id": cid, "type": "function", **SYNTH, "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
                     for cid, c, _ in msgs]}]
         turn += [{"role": "tool", "tool_call_id": cid, "content": res.show or ("ок" if res.ok else "ошибка")} for cid, _, res in msgs]
         self.history = (self.history + [turn])[-turns(cfg):]
@@ -599,7 +611,7 @@ class LocalBrain:
     async def _read_results(self, msgs, calls, results, shown, on_delta) -> str:
         """Ответ по результатам инструментов (поиск): вызовы и их выдача — в разговор, модель пишет текст."""
         follow = msgs + [{"role": "assistant", "content": "".join(shown) or None,
-                          "tool_calls": [{"id": c["id"], "type": "function",
+                          "tool_calls": [{"id": c["id"], "type": "function", **sig(c),
                                           "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]}]
         follow += [{"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)]
         parts, gate = [], Gate(judge=False)
@@ -620,7 +632,7 @@ class LocalBrain:
         action = {"name": name, "args": args, "ok": res.ok, "show": res.show, "say": res.say}
         await on_action(action)
         # в историю — как будто модель сама вызвала: «а ещё чуть-чуть» она поймёт
-        call = {"id": "fast_0", "type": "function", "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
+        call = {"id": "fast_0", "type": "function", **SYNTH, "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
         turn = [{"role": "user", "content": self.stamp(text)}, {"role": "assistant", "content": None, "tool_calls": [call]},
                 {"role": "tool", "tool_call_id": "fast_0", "content": res.show or ("ок" if res.ok else "ошибка")}]
         self.history = (self.history + [turn])[-turns(cfg):]
@@ -632,11 +644,23 @@ class LocalBrain:
         Gemini (config.gemini) — тот же запрос в его OpenAI-совместимый API; не ответил до первого слова — своя модель."""
         cfg = config.load()
         if config.gemini(cfg):
-            try:
-                return await self._stream(msgs, on_text, tool_choice, extra, cfg, remote=True)
-            except (httpx2.HTTPError, OSError) as e:
-                print("gemini недоступен — отвечает своя модель:", repr(e)[:200], flush=True)
-                await self.server.ensure(cfg)
+            models = list(dict.fromkeys([cfg["gemini_model"], cfg.get("gemini_fallback") or cfg["gemini_model"]]))
+            now = time.monotonic()
+            # занятую (503/429) не дёргаем 5 минут: каждый проход ответа заново ждал её отказа — 22 с вместо ~3
+            models = [m for m in models if self.busy.get(m, 0) < now] or models[-1:]
+            for model in models:
+                try:
+                    return await self._stream(msgs, on_text, tool_choice, extra, {**cfg, "gemini_model": model}, remote=True)
+                except httpx2.HTTPStatusError as e:
+                    print(f"gemini {model}: {str(e)[:160]}", flush=True)
+                    if e.response.status_code not in (429, 503):
+                        break                             # ключ, запрос — другая модель не поможет
+                    self.busy[model] = time.monotonic() + GEMINI_BUSY
+                except (httpx2.HTTPError, OSError) as e:
+                    print(f"gemini {model}: {repr(e)[:160]}", flush=True)
+                    break
+            print("gemini недоступен — отвечает своя модель", flush=True)
+            await self.server.ensure(cfg)
         return await self._stream(msgs, on_text, tool_choice, extra, cfg, remote=False)
 
     async def _stream(self, msgs, on_text, tool_choice, extra, cfg, remote):
@@ -656,7 +680,8 @@ class LocalBrain:
         if tool_choice:
             body["tool_choice"] = tool_choice
         parts, calls, last = [], {}, None
-        async with httpx2.AsyncClient(timeout=httpx2.Timeout(120.0, connect=5.0)) as http:
+        # облако подвисло (раз было 60 с) — через 30 с своя модель; своей на холодную нужно дольше
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0 if remote else 120.0, connect=5.0)) as http:
             async with http.stream("POST", url, json=body, headers=headers) as r:
                 if r.status_code >= 400:
                     raise httpx2.HTTPStatusError(f"{r.status_code}: {(await r.aread())[:300]!r}", request=r.request,
@@ -675,6 +700,8 @@ class LocalBrain:
                             last = tc.get("id") or last
                         c = calls.setdefault(i, {"id": "", "name": "", "arguments": ""})
                         c["id"] = tc.get("id") or c["id"]
+                        if tc.get("extra_content"):       # Gemini 3: подпись размышления — вернуть с вызовом
+                            c["extra_content"] = tc["extra_content"]
                         f = tc.get("function") or {}
                         c["name"] += f.get("name") or ""
                         c["arguments"] += f.get("arguments") or ""

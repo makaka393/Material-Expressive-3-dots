@@ -130,7 +130,7 @@ class Daemon:
 
     async def set_state(self, s):
         self.state = s
-        await self.emit("state", state=s, wake=bool(config.load()["wake"]), key=config.has_key())
+        await self.emit("state", state=s, wake=bool(config.load()["wake"]), key=config.has_key(), brain=config.brain_label(config.load()))
 
     # ── задачи
     def start(self, coro):
@@ -642,7 +642,7 @@ class Daemon:
     # ── клиенты
     async def client(self, reader, writer):
         self.clients.add(writer)
-        await self.emit("state", state=self.state, wake=bool(config.load()["wake"]), key=config.has_key())
+        await self.emit("state", state=self.state, wake=bool(config.load()["wake"]), key=config.has_key(), brain=config.brain_label(config.load()))
         try:
             while line := await reader.readline():
                 try:
@@ -715,7 +715,7 @@ class Daemon:
             self.local_brain.reset()
             self.claude_brain.reset()
         elif cmd == "status":
-            await self.emit("state", state=self.state, wake=bool(cfg["wake"]), key=config.has_key())
+            await self.emit("state", state=self.state, wake=bool(cfg["wake"]), key=config.has_key(), brain=config.brain_label(config.load()))
 
     async def serve(self):
         path = config.SOCKET
