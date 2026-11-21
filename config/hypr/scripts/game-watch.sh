@@ -20,6 +20,7 @@ fi
 procs=$(pgrep -u "$(id -u)" -l -f "$pat" | awk '$2 !~ /^(zsh|bash|sh|fish|grep|rg|pgrep|find|nvim|vim|less|tail|cat|ls|du|cp|mv|rsync)$/')
 # имя — самого игрового процесса, а не обёрток Steam (reaper, pressure-vessel, *.sh)
 game=$(printf '%s\n' "$procs" | awk 'NF && $2 !~ /^(reaper|srt-bwrap|pv-adverb|bwrap|steam-runtime|python3?)$/ && $2 !~ /\.sh$/ { print $2; exit }')
+gpid=$(printf '%s\n' "$procs" | awk 'NF && $2 !~ /^(reaper|srt-bwrap|pv-adverb|bwrap|steam-runtime|python3?)$/ && $2 !~ /\.sh$/ { print $1; exit }')
 [ -z "$game" ] && [ -n "$procs" ] && game=game
 
 # Не нашлось по шаблонам — по видеокарте (Minecraft, эмуляторы, игры не из Steam): окно в фокусе во весь экран,
@@ -66,6 +67,11 @@ if [ -n "$game" ]; then
         pkill -x mpvpaper                  # обои сменили посреди игры — видео всё равно не крутим
     else
         GLASS_GAME_BY=watch "$here/gamemode-start.sh"
+    fi
+    # gamemode и игре без gamemoderun в параметрах запуска (Dota): приоритет -10, ввод-вывод, softrealtime.
+    # -r переключает — сначала спросить; процесс завершится — gamemoded снимет сам
+    if [ -n "$gpid" ] && command -v gamemoded >/dev/null && gamemoded -s "$gpid" 2>/dev/null | grep -q inactive; then
+        gamemoded -r "$gpid" >/dev/null 2>&1
     fi
     echo "$game"
 elif [ "$(cat "$mark" 2>/dev/null)" = watch ]; then

@@ -267,6 +267,8 @@ hl.window_rule({ name = "dolphin-opacity", match = { class = "org.kde.dolphin" }
 hl.window_rule({ name = "steam-big-picture", match = { class = "steam", title = "Steam Big Picture Mode" }, fullscreen = true })
 -- CS2 — без vsync композитора (tearing), меньше инпут-лаг
 hl.window_rule({ name = "cs2-immediate", match = { class = "cs2" }, immediate = true })
+-- Dota 2 — так же: кадр сразу на экран, без ожидания vsync композитора (fps_max 300 при 144 Гц — меньше задержка)
+hl.window_rule({ name = "dota2-immediate", match = { class = "dota2" }, immediate = true })
 
 -- слои оболочки glass: затемнение под окнами — свой слой без блюра (quickshell-scrim), у карточек
 -- блюр под любой прозрачностью стекла (ignore_alpha 0.01)
