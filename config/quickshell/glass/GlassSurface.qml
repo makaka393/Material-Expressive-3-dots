@@ -49,18 +49,16 @@ Item {
             GradientStop { position: 1.0; color: Theme.glassShade }
         }
     }
-    // светлая кромка: только верхний край и верхние скругления
-    Item {
+    // светлая кромка: свет сверху — ярче всего верхний край, по скруглениям плавно гаснет к бокам,
+    // снизу слабый отсвет (shaders/rim.frag)
+    ShaderEffect {
         visible: !Theme.m3
-        width: parent.width
-        height: Math.min(g.radius, parent.height / 2) + 1
-        clip: true
-        Rectangle {
-            width: g.width; height: g.height
-            radius: g.radius
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.glassRim
-        }
+        anchors.fill: parent
+        property size res: Qt.size(width, height)
+        property real radius: g.radius
+        property real width_: 1
+        property real bounce: 0.18
+        property color rim: Theme.glassRim
+        fragmentShader: "shaders/rim.frag.qsb"
     }
 }
