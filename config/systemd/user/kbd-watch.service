@@ -1,0 +1,11 @@
+# Подключили клавиатуру — сразу подсветка в цвет темы (config/hypr/scripts/kbd-watch.sh)
+[Unit]
+Description=Keyboard color on plug (glass-dots)
+After=openrgb-server.service
+
+[Service]
+ExecStart=%h/.config/hypr/scripts/kbd-watch.sh
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

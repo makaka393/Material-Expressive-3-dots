@@ -49,13 +49,19 @@ PY
 )
   # клавиатуру переподключили после запуска сервера — он держит мёртвое подключение, цвет уходил в никуда:
   # перезапустить и дождаться, пока он снова её найдёт
+  # и сервер, запущенный, пока клавиатура ещё просыпалась, её не видит — тогда тоже перезапуск, до трёх раз
   kdev=$(dirname "$(grep -lsx 010c /sys/bus/usb/devices/*/idProduct | head -1)")
   started=$(systemctl --user show -p ActiveEnterTimestamp --value openrgb-server.service 2>/dev/null)
-  if [ -n "$started" ] && [ "$(stat -c %Y "$kdev")" -gt "$(date -d "$started" +%s)" ]; then
+  sees() { timeout 30 "$ORGB" --list-devices 2>/dev/null | grep -q 'AULA F75'; }
+  stale=0
+  [ -z "$started" ] || [ "$(stat -c %Y "$kdev")" -gt "$(date -d "$started" +%s)" ] && stale=1
+  for _ in 1 2 3; do
+    [ $stale = 0 ] && sees && break
     systemctl --user restart openrgb-server.service
     for _ in $(seq 30); do ss -ltn | grep -q ':6742 ' && break; sleep 1; done
     sleep 8
-  fi
+    stale=0
+  done
   pkill -f "^$ORGB --device" 2>/dev/null
   exec timeout 40 "$ORGB" --device "AULA F75" --mode Direct --color "$EXACT" >/dev/null 2>&1
 fi
