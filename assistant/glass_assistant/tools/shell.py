@@ -21,7 +21,7 @@ def wallpaper_dir() -> Path:
             return Path.home() / m.group(1).lstrip("/")
     except OSError:
         pass
-    return Path.home() / "Downloads/Wallpapers"
+    return Path.home() / "Pictures/Wallpapers"
 
 
 async def screenshot(args):

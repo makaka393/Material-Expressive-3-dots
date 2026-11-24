@@ -17,7 +17,7 @@ Singleton {
     // оформление и прозрачность — из окна настроек (Config → ~/.config/glass/settings.json)
     readonly property bool m3: Config.style === "m3"
     readonly property real glassOpacity: Math.max(0.02, Config.glassOpacity)   // 0% — только блюр
-    readonly property string wallpaperDir: Quickshell.env("HOME") + "/Downloads/Wallpapers"   // папка с обоями для выбора
+    readonly property string wallpaperDir: Quickshell.env("HOME") + "/Pictures/Wallpapers"   // папка с обоями для выбора
 
     // ───────── размеры ─────────
     readonly property int barHeight: 40
