@@ -47,6 +47,15 @@ h, s, v = colorsys.rgb_to_hsv(r, g, b)
 print("%02X%02X%02X" % tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s, max(v, 0.4))))
 PY
 )
+  # клавиатуру переподключили после запуска сервера — он держит мёртвое подключение, цвет уходил в никуда:
+  # перезапустить и дождаться, пока он снова её найдёт
+  kdev=$(dirname "$(grep -lsx 010c /sys/bus/usb/devices/*/idProduct | head -1)")
+  started=$(systemctl --user show -p ActiveEnterTimestamp --value openrgb-server.service 2>/dev/null)
+  if [ -n "$started" ] && [ "$(stat -c %Y "$kdev")" -gt "$(date -d "$started" +%s)" ]; then
+    systemctl --user restart openrgb-server.service
+    for _ in $(seq 30); do ss -ltn | grep -q ':6742 ' && break; sleep 1; done
+    sleep 8
+  fi
   pkill -f "^$ORGB --device" 2>/dev/null
   exec timeout 40 "$ORGB" --device "AULA F75" --mode Direct --color "$EXACT" >/dev/null 2>&1
 fi
