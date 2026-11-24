@@ -32,11 +32,23 @@ else:
 PY
 )
 # Aula F75 по проводу (Sinowealth 258a:010c): OpenRGB из master (~/.local/bin/openrgb-git) — в системном 1.1 её
-# нет; режим Direct (другого у неё в OpenRGB нет). Доступ — glass-dots/udev/70-aula-f75.rules
+# нет; режим Direct держит сервер (служба openrgb-server), сюда — клиентом. Доступ — glass-dots/udev/70-aula-f75.rules.
+# Цвет — 1 в 1 основной цвет обоев (пользователь: «менее ярко, 1 в 1 с фоном»); только совсем тёмный поднят до 40%
+# яркости, иначе клавиатура выглядит выключенной
 ORGB="$HOME/.local/bin/openrgb-git"
 if [ -x "$ORGB" ] && grep -qsx 258a /sys/bus/usb/devices/*/idVendor && grep -qsx 010c /sys/bus/usb/devices/*/idProduct; then
+  EXACT=$(python3 - "$C" <<'PY'
+import colorsys, sys
+c = sys.argv[1]
+if c == "mono":
+    print("B0B0B0"); sys.exit()
+r, g, b = (int(c.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+h, s, v = colorsys.rgb_to_hsv(r, g, b)
+print("%02X%02X%02X" % tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s, max(v, 0.4))))
+PY
+)
   pkill -f "^$ORGB --device" 2>/dev/null
-  exec timeout 40 "$ORGB" --device "AULA F75" --mode Direct --color "$HEX" >/dev/null 2>&1
+  exec timeout 40 "$ORGB" --device "AULA F75" --mode Direct --color "$EXACT" >/dev/null 2>&1
 fi
 # по проводу: статический режим, яркость максимальная. Не f108-pro: она снимала драйвер со всей клавиатуры,
 # и та переставала печатать (см. aula-color.py)

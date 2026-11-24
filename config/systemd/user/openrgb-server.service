@@ -1,0 +1,13 @@
+# OpenRGB сервером: держит Aula F75 в режиме Direct — без него клава мигала цветом и возвращалась к своему эффекту.
+# Цвет шлёт kbd-color.sh клиентом (localhost:6742). Сборка из master: ~/.local/bin/openrgb-git
+[Unit]
+Description=OpenRGB server (glass-dots: keyboard color)
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/openrgb-git --server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
