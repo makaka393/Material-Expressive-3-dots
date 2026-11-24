@@ -31,6 +31,13 @@ else:
     print("%02X%02X%02X" % tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s, 1.0)))
 PY
 )
+# Aula F75 по проводу (Sinowealth 258a:010c): OpenRGB из master (~/.local/bin/openrgb-git) — в системном 1.1 её
+# нет; режим Direct (другого у неё в OpenRGB нет). Доступ — glass-dots/udev/70-aula-f75.rules
+ORGB="$HOME/.local/bin/openrgb-git"
+if [ -x "$ORGB" ] && grep -qsx 258a /sys/bus/usb/devices/*/idVendor && grep -qsx 010c /sys/bus/usb/devices/*/idProduct; then
+  pkill -f "^$ORGB --device" 2>/dev/null
+  exec timeout 40 "$ORGB" --device "AULA F75" --mode Direct --color "$HEX" >/dev/null 2>&1
+fi
 # по проводу: статический режим, яркость максимальная. Не f108-pro: она снимала драйвер со всей клавиатуры,
 # и та переставала печатать (см. aula-color.py)
 if grep -qsx 0c45 /sys/bus/usb/devices/*/idVendor && grep -qsx 800a /sys/bus/usb/devices/*/idProduct; then

@@ -1,0 +1,3 @@
+# Aula F75 по проводу (Sinowealth 258a:010c): подсветку ставит OpenRGB (сборка из master, ~/.local/bin/openrgb-git) от пользователя.
+# Номер 70: TAG uaccess работает, только если правило раньше 73-seat-late.rules
+KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", MODE="0660", TAG+="uaccess"
