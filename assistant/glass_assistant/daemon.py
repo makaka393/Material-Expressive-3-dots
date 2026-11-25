@@ -175,8 +175,8 @@ class Daemon:
         await warm
         text = await self.whisper.transcribe(cfg, audio)
         plain = _plain(text or "")
-        if depth and (len(plain) < 2 or plain.startswith(NOISE)):
-            return                                                # тишина или музыка — разговор окончен
+        if depth and (len(plain) < 2 or plain.startswith(NOISE) or unsure(text)):
+            return                                                # тишина, музыка, «Спасибо.» — разговор окончен
         await self.emit("heard", text=text)
         if depth and plain in END:
             chime.play("done")
@@ -391,10 +391,10 @@ class Daemon:
                         continue
                     # в смеси двух голосов Whisper слышит её, а не тебя — с подсказкой перебили 8 из 8, без — 6.
                     # Но с подсказкой «Астра! Астра.» он выкидывает имя в начале фразы — тогда ещё раз без неё
+                    # перебить — тоже только по имени, услышанному без подсказки: с подсказкой Whisper находил
+                    # «Астра» в её же речи и в музыке
                     head = list(ring)
-                    text = await self.whisper.transcribe(cfg, np.concatenate(head), prompt=config.WAKE_PROMPT)
-                    if after_wake(text, words, before=False) is None:
-                        text = await self.whisper.transcribe(cfg, np.concatenate(head))
+                    text = await self.whisper.transcribe(cfg, np.concatenate(head))
                     if after_wake(text, words, before=False) is None or self._echo(words, barge=True):
                         continue
                     await self._barge()
@@ -416,31 +416,22 @@ class Daemon:
                 if talking_for < 0.12:                      # щелчок, вздох; быстрое «Астра!» — 0,3 с
                     continue
                 audio = np.concatenate(chunk)
-                # сначала без подсказки: «Астра» — обычное слово, Whisper его слышит и так. С подсказкой «Астра!
-                # Астра.» он выкидывал имя в начале фразы («Поставь таймер на 5 минут.»): 37/40 против 40/40
-                # (синтез Silero 5 голосами, 2026-11-16). Подсказка — только для неясного куска (пусто, «Спасибо.»,
-                # имя одним звуком мимо): в шуме 5 дБ она вытягивает имя — 34/40 и 28/40 против 25/40 и 20/40
+                # только без подсказки: имя должен услышать сам Whisper. С подсказкой «Астра! Астра.» он дописывал
+                # имя к любой звонкой речи и музыке, а пороги уверенности и звонкости этого не отсекали: за 10 дней
+                # 18 из 26 срабатываний — оттуда, и после них она отвечала на разговоры в комнате («Валя, на лапку»,
+                # «Ну да») — пользователь, 2026-11-25: «чтобы не срабатывал с нихуя». «Астра» — обычное слово, без
+                # подсказки Whisper его слышит (синтез: 40/40 в чистом звуке); тише и в сильном шуме — не услышит,
+                # это цена: лучше переспросить, чем включаться самой
                 plain = await self.whisper.transcribe(cfg, audio)
-                text, rest, conf = plain, after_wake(plain, words), 1.0
+                text, rest = plain, after_wake(plain, words)
                 if rest is None:
-                    hint = near_name(plain, words)
-                    if not (unsure(plain) or hint or name_in(plain, words)):
-                        continue                            # обычная речь без имени
-                    probs = []
-                    text = await self.whisper.transcribe(cfg, audio, prompt=config.WAKE_PROMPT, probs=probs)
-                    rest, conf = after_wake(text, words), name_conf(probs, words)
-                    if rest is None:
-                        if hint:
-                            print(f"wake: похоже на имя, но не оно: «{hint}» (громкость {peak:.0f})", flush=True)
-                            self.near_hint = (hint, time.monotonic())
-                        continue
+                    if hint := near_name(plain, words):
+                        print(f"wake: похоже на имя, но не оно: «{hint}» (громкость {peak:.0f})", flush=True)
+                        self.near_hint = (hint, time.monotonic())
+                    continue
                 if self._echo(words, barge=False):
                     continue
-                if not await self._says_name(cfg, audio, words, peak, source, conf, plain=plain):
-                    # с подсказкой Whisper дописывает имя к шуму и песням («Аянам, вон сты малифа…»):
-                    # без подсказки имени там нет — не звали
-                    print(f"wake: «{text}» только с подсказкой — не звали (громкость {peak:.0f})", flush=True)
-                    continue
+                keep_clip(audio, "name", 1.0, voiced(audio))      # твой голос с именем — образец
                 print(f"wake: «{text}» громкость {peak:.0f} ({source or 'микрофон'})", flush=True)   # подбирать NEAR_MIN
                 if self.near_hint and time.monotonic() - self.near_hint[1] < WAKE_LEARN_GAP:
                     # «Астры» — и тут же «Астра»: так Whisper слышит имя; на третий раз будит и он
@@ -455,30 +446,6 @@ class Daemon:
                 return
         finally:
             reader.cancel()
-
-    async def _says_name(self, cfg, audio, words, peak=0.0, source=None, conf=0.0, plain=None) -> bool:
-        """Проверка вызова: тот же кусочек без подсказки — имя там есть (name_in)? Без подсказки на коротком звуке
-        Whisper часто выдаёт пустоту или «Спасибо.» — тогда решают громкость (UNSURE_MIN) и уверенность, с которой
-        Whisper с подсказкой написал имя (conf, name_conf): на щелчке, стуке, шорохе он тоже пишет «Астра!» и
-        без подсказки — «Продолжение следует…», но слоги имени у него там с вероятностью 0,26–0,39. Изредка (1 из 40)
-        он уверен и на шипении — его отсекает звонкость (voiced). plain — кусочек уже разобран без подсказки."""
-        if plain is None:
-            plain = await self.whisper.transcribe(cfg, audio)
-        if name_in(plain, words):
-            keep_clip(audio, "name", conf, voiced(audio))       # твой голос с именем — образец для порогов
-            return True
-        if unsure(plain) and peak >= UNSURE_MIN.get(source or "", UNSURE_MIN[""]):
-            v = voiced(audio)
-            keep_clip(audio, "woke" if conf >= UNSURE_CONF and v >= UNSURE_VOICED else "noise", conf, v)
-            if conf >= UNSURE_CONF and v >= UNSURE_VOICED:
-                print(f"wake: без подсказки — «{plain}», но громко ({peak:.0f}), имя уверенно ({conf:.2f}), "
-                      f"звонко ({v:.2f}) — зовут", flush=True)
-                return True
-            print(f"wake: без подсказки — «{plain}», громко ({peak:.0f}), но уверенность {conf:.2f}, "
-                  f"звонкость {v:.2f} — шум", flush=True)
-            return False
-        print(f"wake: без подсказки — «{plain}»", flush=True)
-        return False
 
     async def _barge(self):
         """Перебили по имени: замолчать и бросить прошлый ответ."""
@@ -773,14 +740,8 @@ def after_wake(text: str, words, before: bool = True) -> str | None:
     return rest
 
 
-# громкость, с которой «неясный» вызов (без подсказки — пусто или «Спасибо.») всё же считается вызовом:
-# настоящие у ближнего микрофона — от ~1000, ложные (шум) — 803 и 919 (2026-10-22, 10-26)
-UNSURE_MIN = {config.NEAR_MIC: 1000.0, config.FAR_MIC: 1500.0, "": 1500.0}
+# что Whisper пишет на коротком звуке без речи; в продолжении разговора такое — конец разговора
 UNSURE = ("спасибо", "продолжение следует", "субтитры", "редактор субтитров", "спасибо за просмотр")
-# уверенность в имени (name_conf), без которой «неясный» вызов — шум: синтез имени 5 голосами в белом и розовом
-# шуме до 0 дБ — 0,52–0,98; щелчки, стук, шорох — 0,26–0,39 (2026-10-27; до этого так будили 4 раза за утро)
-UNSURE_CONF = 0.5
-UNSURE_VOICED = 0.55       # звонкость (stt.voiced): имя — от 0,73, стук — до 0,5
 
 
 def unsure(plain: str) -> bool:
@@ -794,11 +755,8 @@ CLIPS_KEEP = 30
 
 
 def keep_clip(audio, tag: str, conf: float, v: float):
-    """Вызов на проверке — в $XDG_RUNTIME_DIR/glass-wake, последние 30: спорные (без подсказки — пусто; tag
-    «woke» / «noise») и ясные («name» — имя слышно и без подсказки, образец твоего голоса). По ним подбирать
-    UNSURE_CONF и UNSURE_VOICED на живом голосе, а не на синтезе: на шуме у стола Whisper уверен в имени
-    на 0,71–0,97 (на синтетическом шуме — до 0,39), отсекает там звонкость (0–0,39). Никуда не уходит, после
-    перезагрузки пусто."""
+    """Услышанное имя — в $XDG_RUNTIME_DIR/glass-wake (tmpfs, последние 30): образцы твоего голоса, если придётся
+    разбирать пропуски. Никуда не уходит, после перезагрузки пусто."""
     try:
         CLIPS.mkdir(mode=0o700, exist_ok=True)
         name = f"{datetime.now():%m%d-%H%M%S}-{tag}-c{conf:.2f}-v{v:.2f}.wav"
@@ -807,22 +765,6 @@ def keep_clip(audio, tag: str, conf: float, v: float):
             old.unlink()
     except (OSError, ValueError, TypeError):
         pass
-
-
-def name_conf(probs, words) -> float:
-    """Насколько Whisper уверен в имени: среднее геометрическое вероятностей кусочков, из которых он его сложил
-    (« А», «ян», «ами»). probs — (кусочек, вероятность) по порядку; имени среди них нет — 0."""
-    keys = [sound(w) for w in words if len(sound(w)) >= 5]
-    toks = [(sound(t), p) for t, p in probs if sound(t)]
-    for i in range(len(toks)):
-        acc, ps = "", []
-        for t, p in toks[i:i + 5]:
-            acc, ps = acc + t, ps + [max(p, 1e-6)]
-            if any(_lev(acc, k) <= 1 for k in keys):
-                return float(np.exp(np.mean(np.log(ps))))
-            if len(acc) > max(map(len, keys), default=0) + 1:
-                break
-    return 0.0
 
 
 def _lev(a: str, b: str) -> int:
