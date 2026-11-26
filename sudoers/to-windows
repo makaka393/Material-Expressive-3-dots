@@ -1,0 +1,2 @@
+# to-windows.sh: одноразовая загрузка Windows Boot Manager без пароля — только эта команда
+we8lis4jw ALL=(root) NOPASSWD: /usr/bin/efibootmgr -q --bootnext 0006
