@@ -136,6 +136,7 @@ if command -v plasma-apply-colorscheme >/dev/null && [ -f "$HOME/.local/share/co
   timeout 5 plasma-apply-colorscheme "$NEXT" >/dev/null 2>&1 || true
   # папки Papirus в акцентный цвет темы
   python3 "$HOME/.config/hypr/scripts/folder-colors.py" "$MODE" >/dev/null 2>&1 || true
+  python3 "$HOME/.config/hypr/scripts/windows-icon.py" >/dev/null 2>&1 || true   # иконка «Windows» в цветах темы
   ICONS=Papirus-Matugen
   [ -d "$HOME/.local/share/icons/Papirus-Matugen" ] || { ICONS=Papirus-Dark; [ "$MODE" = light ] && ICONS=Papirus-Light; }
   [ -d "/usr/share/icons/$ICONS" ] || [ -d "$HOME/.local/share/icons/$ICONS" ] || { [ "$MODE" = light ] && ICONS=breeze || ICONS=breeze-dark; }

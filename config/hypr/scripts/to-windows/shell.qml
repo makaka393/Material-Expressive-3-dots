@@ -18,8 +18,36 @@ ShellRoot {
     property int left: count
     property bool going: false           // отсчёт кончился — уходим в чёрное
     property bool leaving: false         // отмена — плавно убираем всё
-    readonly property color accent: "#3a96ff"
-    readonly property color accent2: "#9b7bff"
+    // цвета темы (matugen) — как у оболочки; не прочитались — спокойный синий
+    property var theme: ({})
+    readonly property color accent: theme.primary || "#3a96ff"
+    readonly property color accent2: theme.tertiary || "#9b7bff"
+    FileView {
+        path: Quickshell.env("HOME") + "/.cache/matugen/colors.json"
+        onLoaded: { try { root.theme = JSON.parse(text()); } catch (e) {} }
+    }
+    // правила sudo без пароля нет (to-windows.sh) — после отсчёта спросить пароль здесь же; он уходит прямо в sudo
+    readonly property bool ask: Quickshell.env("TO_WINDOWS_ASK") === "1"
+    property bool asking: false
+    property string error: ""
+    Process {
+        id: sudo
+        stdinEnabled: true
+        command: ["sh", "-c", "sudo -S -k -p '' /usr/bin/efibootmgr -q --bootnext 0006 >/dev/null 2>&1 && echo ok"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "ok") { root.asking = false; root.going = true; }
+                else { root.error = "Не тот пароль"; root.busy = false; }
+            }
+        }
+    }
+    property bool busy: false
+    function submit(pw) {
+        if (busy || !pw) return;
+        busy = true; error = "";
+        sudo.running = true;
+        sudo.write(pw + "\n");
+    }
 
     function cancel() {
         if (going || leaving) return;
@@ -31,14 +59,16 @@ ShellRoot {
     Timer { id: showTimer; interval: 350; onTriggered: root.shown = true }
     Timer {
         interval: 1000; repeat: true; running: root.shown && !root.leaving && !root.going
-        onTriggered: { root.left--; if (root.left <= 0) root.going = true; }
+        onTriggered: { root.left--; if (root.left <= 0) { if (root.ask) root.asking = true; else root.going = true; } }
     }
     onGoingChanged: if (going) rebootTimer.start()
     Timer {
         id: rebootTimer; interval: 900
         onTriggered: {
             if (root.dry) { Qt.quit(); return; }
-            Quickshell.execDetached(["sh", "-c", "sudo -n /usr/bin/efibootmgr -q --bootnext 0006 && systemctl reboot"]);
+            // BootNext с паролем уже стоит (submit) — только перезагрузка
+            Quickshell.execDetached(["sh", "-c", root.ask ? "systemctl reboot"
+                                                          : "sudo -n /usr/bin/efibootmgr -q --bootnext 0006 && systemctl reboot"]);
         }
     }
 
@@ -170,10 +200,41 @@ ShellRoot {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.left > 0 ? "через " + root.left + "…" : "до встречи"
+                        text: root.asking ? "Пароль — и перезагружаемся" : root.left > 0 ? "через " + root.left + "…" : "до встречи"
                         color: Qt.rgba(1, 1, 1, 0.7); font { family: "Google Sans Flex"; pixelSize: 17 }
                     }
                 }
+            }
+
+            // пароль (нет правила sudo без пароля)
+            Rectangle {
+                id: pwBox
+                anchors { horizontalCenter: parent.horizontalCenter; top: parent.verticalCenter; topMargin: 200 }
+                width: 340; height: 54; radius: 27
+                color: Qt.rgba(1, 1, 1, 0.12)
+                border.width: 1; border.color: root.error ? "#ff8a80" : Qt.rgba(1, 1, 1, 0.22)
+                opacity: root.asking ? 1 : 0
+                visible: opacity > 0
+                scale: root.asking ? 1 : 0.9
+                Behavior on opacity { NumberAnimation { duration: 300 } }
+                Behavior on scale { SpringAnimation { spring: 3; damping: 0.3 } }
+                TextInput {
+                    id: pw
+                    anchors { fill: parent; leftMargin: 24; rightMargin: 24 }
+                    verticalAlignment: TextInput.AlignVCenter
+                    echoMode: TextInput.Password; passwordCharacter: "●"
+                    color: "white"; font { family: "Google Sans Flex"; pixelSize: 18 }
+                    focus: root.asking
+                    onAccepted: { root.submit(text); text = ""; }
+                    Keys.onEscapePressed: root.cancel()
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !pw.text
+                    text: root.busy ? "…" : root.error || "Пароль пользователя"
+                    color: root.error ? "#ff8a80" : Qt.rgba(1, 1, 1, 0.45); font { family: "Google Sans Flex"; pixelSize: 16 }
+                }
+                onVisibleChanged: if (visible) pw.forceActiveFocus()
             }
 
             // отмена
