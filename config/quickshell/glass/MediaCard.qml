@@ -192,14 +192,12 @@ Item {
                     id: curTime
                     visible: root.times
                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                    width: visible ? implicitWidth : 0
                     text: Players.fmt(root.pos); size: 12; weight: 600; color: root.inkDim; elide: Text.ElideNone
                 }
                 Label {
                     id: totalTime
                     visible: root.times
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    width: visible ? implicitWidth : 0
                     text: Players.fmt(root.len); size: 12; weight: 600; color: root.inkDim; elide: Text.ElideNone
                 }
                 PlayerProgress {
@@ -208,7 +206,8 @@ Item {
                     playing: root.playing; canSeek: root.player?.canSeek ?? false
                     activeColor: root.accent; trackColor: Qt.alpha(root.ink, 0.18); glowColor: root.accent
                     onSeek: f => root.seekTo(f)
-                    anchors { left: curTime.right; right: totalTime.left; leftMargin: root.times ? 12 : 0; rightMargin: root.times ? 12 : 0
+                    anchors { left: root.times ? curTime.right : parent.left; right: root.times ? totalTime.left : parent.right
+                              leftMargin: root.times ? 12 : 0; rightMargin: root.times ? 12 : 0
                               verticalCenter: parent.verticalCenter }
                 }
             }

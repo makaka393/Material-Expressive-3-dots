@@ -58,11 +58,10 @@ ClippingRectangle {
         property color fallback: Theme.primaryContainer
         property real hasArt: tiny.status === Image.Ready ? 1 : 0
         property var art: tiny
-        NumberAnimation on clock {
-            // на паузе фон замирает, а не прыгает в начало
-            running: root.visible && (root.kind === "flow" || root.kind === "wave")
-            paused: running && !root.playing
-            from: 0; to: 100000; duration: 100000 * 1000; loops: Animation.Infinite
+        // время идёт, пока играет; на паузе фон замирает, а не прыгает в начало
+        FrameAnimation {
+            running: root.visible && root.playing && (root.kind === "flow" || root.kind === "wave")
+            onTriggered: parent.clock += frameTime
         }
     }
 }
