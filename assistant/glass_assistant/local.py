@@ -177,6 +177,7 @@ def sig(c) -> dict:
 # вызовы, которые вставляем в историю сами (шаблоны, уроки), — без подписи; Gemini для таких советует эту заглушку
 SYNTH = {"extra_content": {"google": {"thought_signature": "skip_thought_signature_validator"}}}
 GEMINI_BUSY = 300               # с: столько не дёргать модель Gemini после 503/429
+PIN_TTL = 300                   # с — выделенная область «держится» за разговором, пока о ней спрашивают
 
 
 def looping(text: str) -> bool:
@@ -355,9 +356,18 @@ class LocalBrain:
         self.busy = {}           # модель Gemini → до какого времени (monotonic) она занята (503/429)
         self.history = []        # реплики: [user, assistant, tool…] — списки сообщений OpenAI
         self.last = 0.0
+        self.pinned = None       # (PNG, monotonic) — выделенная область: идёт к вопросам, пока разговор о ней
 
     def reset(self):
         self.history = []
+        self.pinned = None
+
+    def pin(self, image: bytes):
+        """Покрутил мышкой и выделил область — снимок идёт к этому вопросу и к следующим (до PIN_TTL тишины)."""
+        self.pinned = (image, time.monotonic())
+
+    def unpin(self):
+        self.pinned = None
 
     @staticmethod
     def stamp(text: str) -> str:
@@ -503,7 +513,13 @@ class LocalBrain:
         → (строки к сообщению, PNG или None, отвечать ли только словами). Не вышло — так и пишем: модель скажет
         честно, а не придумает."""
         extra, image = "", None
-        kind = look.asks(text)
+        # просьба посмотреть выделенную область — сама про снимок, но смотреть надо его, а не на экран
+        kind = None if text == look.LOOK_TEXT else look.asks(text)
+        pinned = self.pinned if self.pinned and time.monotonic() - self.pinned[1] < PIN_TTL else None
+        if pinned and not kind:                  # разговор о выделенной области: «переведи», «а это что»
+            image = pinned[0]
+            self.pinned = (image, time.monotonic())
+            extra += "\n[К вопросу приложен снимок области экрана, которую выделил пользователь.]"
         if kind == "file":                       # уже сделанный скриншот (или картинка из буфера)
             got = await look.screenshot()
             if got:

@@ -226,18 +226,19 @@ ShellRoot {
             border.color: sel.veil
         }
 
-        // в режиме Google Lens — цвета Google/Gemini вместо цветов темы
+        // в режиме Google Lens — цвета Google/Gemini вместо цветов темы; для Астры — свет Gemini, как у её острова
         readonly property bool lens: mode === "lens"
-        readonly property color accent: lens ? "#4285F4" : c.primary
+        readonly property bool astra: mode === "astra"
+        readonly property color accent: lens ? "#4285F4" : astra ? "#9177C7" : c.primary
         EdgeGlow {
             id: edge
             anchors.fill: parent
-            // Lens: цвета Google (синий, красный, жёлтый, зелёный) + фиолетовый Gemini
-            c1: sel.lens ? "#4285F4" : c.primary
-            c2: sel.lens ? "#EA4335" : c.tertiary
-            c3: sel.lens ? "#FBBC04" : c.secondary
-            c4: sel.lens ? "#34A853" : c.primary
-            c5: sel.lens ? "#9177C7" : c.tertiary
+            // Lens: цвета Google (синий, красный, жёлтый, зелёный) + фиолетовый Gemini; Астра: синий, фиолетовый, розовый
+            c1: sel.lens ? "#4285F4" : sel.astra ? "#4796E3" : c.primary
+            c2: sel.lens ? "#EA4335" : sel.astra ? "#9177C7" : c.tertiary
+            c3: sel.lens ? "#FBBC04" : sel.astra ? "#CA6673" : c.secondary
+            c4: sel.lens ? "#34A853" : sel.astra ? "#4796E3" : c.primary
+            c5: sel.lens ? "#9177C7" : sel.astra ? "#9177C7" : c.tertiary
         }
 
         // рамка выделения + мягкое свечение

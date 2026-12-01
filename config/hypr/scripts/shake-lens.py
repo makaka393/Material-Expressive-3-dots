@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-shake-lens.py — «покрути мышкой по кругу» → скриншот в Google Lens.
+shake-lens.py — «покрути мышкой по кругу» → выделить область и отправить Астре (или в Google Lens).
 
 Следит за курсором через сокет Hyprland (без прав на /dev/input).
 Пока крутишь мышкой круги — по краям экрана растут чёрные рамки (прогресс шлём
-в мини-шелл glow), набрал нужное число кругов — запускается выделение для Lens.
+в мини-шелл glow), набрал нужное число кругов — запускается выделение. Куда снимок — «Настройки → Ассистент»
+(shakeTarget в ~/.config/glass/settings.json: "astra" — Астре, "lens" — в Google Lens).
 
 Настройки — ниже. Запускается из hyprland.conf: exec-once = ~/.config/hypr/scripts/shake-lens.py
 """
@@ -28,6 +29,17 @@ HYPR = os.path.join(RUN, "hypr", os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "
 QS_SOCK = os.path.join(RUN, "qs-glow.sock")
 LOCK = os.path.join(RUN, "shake-lens.lock")
 SHOT = os.path.expanduser("~/.config/hypr/scripts/screenshot.sh")
+SETTINGS = os.path.expanduser("~/.config/glass/settings.json")
+
+
+def target():
+    """Куда снимок: "astra" (по умолчанию) или "lens" — читается при каждом срабатывании."""
+    try:
+        with open(SETTINGS) as f:
+            t = json.load(f).get("shakeTarget", "astra")
+    except (OSError, ValueError):
+        t = "astra"
+    return t if t in ("astra", "lens") else "astra"
 
 
 def cursor():
@@ -166,7 +178,7 @@ def main():
             glow.send(1.0, force=True); time.sleep(0.3)   # на миг полная рамка
             glow.send(0.0, force=True)
             open(LOCK, "w").close()
-            subprocess.Popen([SHOT, "lens"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            subprocess.Popen([SHOT, target()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
 
         prev = pos

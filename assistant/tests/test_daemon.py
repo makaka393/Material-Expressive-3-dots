@@ -2,9 +2,9 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
-from glass_assistant import config
+from glass_assistant import config, look
 from glass_assistant.claude import MissingKey
 from glass_assistant.daemon import Daemon
 from glass_assistant.local import Reply
@@ -106,6 +106,32 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
             await self.d.job
         self.assertEqual(self.ev("error"), [{"text": "Локальная модель не запустилась"}])
         self.assertEqual(self.d.claude_brain.asked, [])
+
+    async def test_look_pins_shot_and_asks(self):
+        shots = Path(tempfile.mkdtemp())
+        f = shots / "shot.png"
+        f.write_bytes(b"\x89PNG area")
+        self.d.local_brain.pin = Mock()
+        with patch("glass_assistant.look.SHOTS", shots):
+            await self.d.command({"cmd": "look", "path": str(f)})
+            await self.d.job
+        self.d.local_brain.pin.assert_called_once_with(b"\x89PNG area")
+        self.assertEqual(self.d.local_brain.asked, [look.LOOK_TEXT])
+
+    async def test_look_refuses_files_outside_screenshots(self):
+        f = Path(tempfile.mkdtemp()) / "secret.png"
+        f.write_bytes(b"\x89PNG")
+        self.d.local_brain.pin = Mock()
+        with patch("glass_assistant.look.SHOTS", Path(tempfile.mkdtemp())):
+            await self.d.command({"cmd": "look", "path": str(f)})
+        self.d.local_brain.pin.assert_not_called()
+        self.assertEqual(self.d.local_brain.asked, [])
+        self.assertTrue(self.ev("error"))
+
+    async def test_unpin(self):
+        self.d.local_brain.unpin = Mock()
+        await self.d.command({"cmd": "unpin"})
+        self.d.local_brain.unpin.assert_called_once()
 
     async def test_actions_in_done(self):
         self.d.local_brain = FakeBrain("", [NEXT])

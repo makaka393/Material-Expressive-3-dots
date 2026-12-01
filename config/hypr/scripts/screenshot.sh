@@ -3,7 +3,9 @@
 #   region — выделить область (SUPER+SHIFT+S)
 #   full   — весь экран (Print)
 #   pretty — область в красивой рамке: скругления, тень, градиент из цветов темы (SUPER+SHIFT+A)
-#   lens   — выделить область и отправить в Google Lens (или покрутить мышкой по кругу)
+#   lens   — выделить область и отправить в Google Lens (SUPER+SHIFT+G; или вращение мышкой, если так выбрано)
+#   astra  — выделить область и отправить Астре: остров открывает чат с ней, снимок — в её запрос
+#            (покрутить мышкой по кругу — shake-lens.py; куда — «Настройки → Ассистент»)
 # Выделение — скруглённая рамка + свечение по краям экрана (~/.config/quickshell/glow), сам снимок обычный.
 # Сохраняет в ~/Pictures/Screenshots и копирует в буфер.
 set -euo pipefail
@@ -56,6 +58,11 @@ beautify() {   # скругления, обводка, тень, градиен�
   rm -rf "$TMP"
 }
 
+astra_send() {  # снимок — Астре (чат в острове); в буфер и уведомлением не дублируем
+  timeout 3 qs ipc -c glass call assistant shot "$F" >/dev/null 2>&1 || true
+  exit 0
+}
+
 lens_send() {   # открывает Google Lens с картинкой в браузере по умолчанию
   local D="$HOME/.cache/lens" J H
   mkdir -p "$D"; find "$D" -type f -mmin +30 -delete 2>/dev/null
@@ -92,7 +99,7 @@ case "$MODE" in
   full)
     grim "$F" ;;
 
-  region|pretty|lens)
+  region|pretty|lens|astra)
     # красивое выделение: скруглённая рамка + свечение по краям; результат придёт как «capture»
     MON=$(hyprctl -j activeworkspace | python3 -c 'import json,sys; print(json.load(sys.stdin)["monitor"])')
     qsglow shot start "$MODE" "$MON" && exit 0
@@ -100,16 +107,18 @@ case "$MODE" in
     G=$(slurp -d -b "${S}88" -c "${P}ff" -s "${P}1f" -B "${P}55" -w 3) || exit 0
     grim -g "$G" "$F"
     [ "$MODE" = pretty ] && beautify
-    [ "$MODE" = lens ] && lens_send ;;
+    [ "$MODE" = lens ] && lens_send
+    [ "$MODE" = astra ] && astra_send ;;
 
   capture)   # вызывается выделением: capture <region|pretty|lens> "x,y wxh"
     rm -f "${XDG_RUNTIME_DIR:-/tmp}/shake-lens.lock"
     sleep 0.25                       # выделение и свечение успевают исчезнуть
     grim -g "$3" "$F"
     [ "$2" = pretty ] && beautify
-    [ "$2" = lens ] && lens_send ;;
+    [ "$2" = lens ] && lens_send
+    [ "$2" = astra ] && astra_send ;;
 
-  *) echo "режимы: region | full | pretty | lens"; exit 1 ;;
+  *) echo "режимы: region | full | pretty | lens | astra"; exit 1 ;;
 esac
 
 wl-copy --type image/png < "$F"

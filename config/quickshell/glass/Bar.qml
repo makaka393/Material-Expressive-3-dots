@@ -17,10 +17,13 @@ PanelWindow {
 
     WlrLayershell.namespace: "quickshell-bar"
     WlrLayershell.layer: WlrLayer.Top
-    // клавиатура бару нужна, пока вводишь пароль от Wi-Fi в шторке, пишешь задачу в острове
-    // и пока буфер открыт с клавиатуры (Super+C)
+    // клавиатура бару нужна, пока вводишь пароль от Wi-Fi в шторке, пишешь задачу или Астре в острове
+    // и пока буфер открыт с клавиатуры (Super+C). Чат Астры только что открыли — на миг Exclusive: так Hyprland
+    // отдаёт фокус сразу, без клика по полю
+    readonly property bool chatHere: Assistant.chat && bar.screen !== null && Assistant.chatScreen === bar.screen.name
     WlrLayershell.keyboardFocus: Clip.open && Clip.keys && bar.screen && Clip.screen === bar.screen.name ? WlrKeyboardFocus.Exclusive
-                               : Net.typing || Google.typing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+                               : chatHere && Assistant.grab ? WlrKeyboardFocus.Exclusive
+                               : Net.typing || Google.typing || (chatHere && Assistant.typing) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
         Region { item: content.leftGroup }

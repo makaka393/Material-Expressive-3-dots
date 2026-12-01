@@ -75,6 +75,7 @@ Singleton {
     property alias islandPeek: cfg.islandPeek             // при смене трека остров ненадолго раскрывается в плеер
     property alias islandPeekSec: cfg.islandPeekSec       // на сколько секунд
     property alias city: cfg.city                         // город погоды; пусто — София
+    property alias shakeTarget: cfg.shakeTarget           // покрутил мышкой → выделенная область: "astra" | "lens" (shake-lens.py)
     property alias lat: cfg.lat
     property alias lon: cfg.lon
     property int aodPing: 0                           // «Показать сейчас» из настроек
@@ -152,6 +153,7 @@ Singleton {
             property bool islandPeek: true
             property real islandPeekSec: 2.6
             property string city: ""
+            property string shakeTarget: "astra"
             property real lat: 42.6977
             property real lon: 23.3219
         }

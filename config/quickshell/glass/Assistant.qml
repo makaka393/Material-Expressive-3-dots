@@ -44,6 +44,13 @@ Singleton {
     property bool windowed: false          // ответ Claude на голосовой вопрос показан в лаунчере, не в острове
     property string error: ""
     property bool voice: false             // последний вопрос задан голосом
+    // чат в острове: покрутил мышкой и выделил область (снимок — в её запрос) или Super+Ctrl+A — писать текстом
+    property bool chat: false
+    property string chatScreen: ""         // монитор, на острове которого чат
+    property string shotPath: ""           // выделенная область — миниатюра в чате
+    property var log: []                   // реплики чата: [{ me, text, image }]
+    property bool typing: false            // поле чата в фокусе — бару нужна клавиатура
+    property bool grab: false              // чат только что открыли — бар сразу берёт клавиатуру (Exclusive на миг)
     readonly property bool busy: state !== "idle"
     // карточке в острове: показывать, пока идёт разговор, и ещё немного после ответа
     readonly property bool showing: busy || linger.running
@@ -96,7 +103,10 @@ Singleton {
             break;
         case "level": level = ev.v; if (ev.b) bands = ev.b; break;
         case "partial": live = ev.text; break;
-        case "heard": heard = ev.text; live = ev.text; answer = ""; break;
+        case "heard":
+            heard = ev.text; live = ev.text; answer = "";
+            if (chat && ev.text) log = log.concat([{ me: true, text: ev.text, image: "" }]);
+            break;
         case "say": sentence(ev.text, ev.at, ev.dur); break;
         case "route":
             backend = ev.brain;
@@ -105,8 +115,14 @@ Singleton {
             break;
         case "action": actions = actions.concat([{ name: ev.name, ok: ev.ok, show: ev.show }]); break;
         case "delta": answer += ev.text; break;
-        case "done": answer = ev.text; backend = ev.backend; if (ev.actions) actions = ev.actions; break;
-        case "error": error = ev.text; linger.restart(); break;
+        case "done":
+            answer = ev.text; backend = ev.backend; if (ev.actions) actions = ev.actions;
+            if (chat && ev.text) log = log.concat([{ me: false, text: ev.text, image: "" }]);
+            break;
+        case "error":
+            error = ev.text; linger.restart();
+            if (chat) log = log.concat([{ me: false, text: ev.text, image: "", error: true }]);
+            break;
         }
     }
     function send(obj) {
@@ -175,6 +191,33 @@ Singleton {
                voice: acfg.voice, tone: acfg.voiceTone, speed: acfg.voiceSpeed, height: acfg.voiceHeight });
     }
     function reset() { send({ cmd: "reset" }); heard = ""; answer = ""; }
+    // ── чат в острове
+    function openChat() {
+        if (off()) return;
+        chatScreen = Hypr.focusedScreen;
+        chat = true;
+        grab = true; grabOff.restart();
+    }
+    function closeChat() {
+        chat = false; typing = false; grab = false; shotPath = ""; log = [];
+        if (sock.connected) send({ cmd: "unpin" });
+    }
+    // выделенная область (screenshot.sh astra): чат открывается, снимок уходит ей запросом
+    function shot(path) {
+        if (off()) return;
+        openChat();
+        shotPath = path;
+        log = log.concat([{ me: true, text: "", image: path }]);
+        heard = ""; answer = ""; error = ""; voice = false; fresh();
+        send({ cmd: "look", path: path });
+    }
+    function chatSend(text) {
+        const t = text.trim();
+        if (t === "") return;
+        log = log.concat([{ me: true, text: t, image: "" }]);
+        ask(t);
+    }
+    Timer { id: grabOff; interval: 350; onTriggered: root.grab = false }
     function dismiss() { linger.stop(); }
 
     // ── настройки ассистента (их читает служба)
@@ -218,6 +261,10 @@ Singleton {
         target: "assistant"
         // «listen» — зарезервированное слово «qs ipc» с Quickshell 0.3 («Signal required to listen.»): Super+A зовёт talk
         function talk(): void { root.listen(); }
+        // Super+Ctrl+A — чат текстом в острове (второй раз — закрыть)
+        function chat(): void { if (root.chat) root.closeChat(); else root.openChat(); }
+        // screenshot.sh astra: выделенная область — Астре
+        function shot(path: string): void { root.shot(path); }
         function listen(): void { root.listen(); }
         function listenClaude(): void { root.listenClaude(); }
         function askClaude(text: string): void { root.askClaude(text); }

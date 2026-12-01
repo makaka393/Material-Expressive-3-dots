@@ -1044,6 +1044,17 @@ Item {
                            text: I18n.t("Отвечать голосом на голосовые вопросы", "Speak answers to voice questions") }
                 AsOption { width: parent.width; k: "cloud"; icon: "cloud"
                            text: I18n.t("Думать в облаке — Gemini", "Think in the cloud — Gemini") }
+                // покрутил мышкой по кругу и выделил область — куда снимок (shake-lens.py); Lens всегда на Super+Shift+G
+                Label { topPadding: 6; text: I18n.t("Покрутил мышкой — выделенное", "Mouse circles — the selection goes"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "astra", icon: "auto_awesome", t: I18n.t("Астре — в чат", "To Astra — chat") },
+                              { id: "lens", icon: "image_search", t: "Google Lens" }]
+                    current: Config.shakeTarget
+                    onPicked: v => Config.shakeTarget = v
+                }
+                Label { width: parent.width; text: I18n.t("Писать Астре: Super+Ctrl+A · Google Lens: Super+Shift+G", "Message Astra: Super+Ctrl+A · Google Lens: Super+Shift+G")
+                        size: 12; color: Theme.fgVariant; wrapMode: Text.WordWrap }
 
                 // ── расширенные: тумблер раскрывает остальное
                 Item { width: 1; height: 4 }

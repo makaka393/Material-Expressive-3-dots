@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from glass_assistant import config, lessons, tools
+from glass_assistant import config, lessons, local, look, tools
 from tests import fresh_feedback
 from glass_assistant.intents import match as real_match          # до подмен в setUp
 from glass_assistant.local import Gate, LocalBrain, LocalServer, Reply
@@ -383,6 +383,28 @@ class ContextTest(BrainTest):
         parts = self.llama.bodies[0]["messages"][-1]["content"]
         self.assertIn("[В буфере обмена картинка — она приложена.]", parts[0]["text"])
         self.assertEqual(parts[1]["image_url"]["url"], "data:image/png;base64,UE5HREFUQQ==")
+
+    async def test_pinned_shot_goes_with_follow_up(self):
+        # выделенная область (вращение мышкой) — к этому вопросу и к следующим, пока разговор идёт
+        self.llama.replies = [[text("Это ошибка импорта.")], [text("Import error — ошибка импорта.")]]
+        self.brain.pin(b"PNGDATA")
+        await self.ask(look.LOOK_TEXT)
+        await self.ask("переведи")
+        for body in self.llama.bodies:
+            parts = body["messages"][-1]["content"]
+            self.assertIn("[К вопросу приложен снимок области экрана, которую выделил пользователь.]", parts[0]["text"])
+            self.assertEqual(parts[1]["image_url"]["url"], "data:image/png;base64,UE5HREFUQQ==")
+
+    async def test_pinned_shot_expires_and_unpins(self):
+        self.llama.replies = [[text("Привет!")], [text("Привет ещё раз!")]]
+        self.brain.pin(b"PNGDATA")
+        self.brain.pinned = (b"PNGDATA", self.brain.pinned[1] - local.PIN_TTL - 1)
+        await self.ask("привет")
+        self.assertIsInstance(self.llama.bodies[0]["messages"][-1]["content"], str)
+        self.brain.pin(b"PNGDATA")
+        self.brain.unpin()
+        await self.ask("привет")
+        self.assertIsInstance(self.llama.bodies[1]["messages"][-1]["content"], str)
 
     async def test_clipboard_text_in_question(self):
         self.llama.replies = [[text("Hello — это «привет».")]]

@@ -12,6 +12,8 @@ import Quickshell.Widgets
 //  tasks   — задачи Google Tasks (Google, TasksCard): в компактном виде значок календаря (началось событие —
 //            на 2 минуты раскрывается в его название), клик — карточка;
 //            в календаре (клик по дате) — точки событий и задач, клик по дню — его план и «задача на этот день»
+//  chat    — чат с Астрой (AstraChat): покрутил мышкой и выделил область (снимок — ей в запрос) или Super+Ctrl+A;
+//            висит поверх компакта, пока не закроешь (крестик, Esc в пустом поле) или минуту без дела
 //  clip    — буфер обмена с памятью и полка файлов (Clip, ClipCard): Super+C или брось файл на остров;
 //            пока на полке что-то лежит — в компактном виде чип с числом файлов
 Island {
@@ -23,16 +25,18 @@ Island {
     readonly property var player: Players.active
     readonly property bool hasPlayer: player !== null && (player.trackTitle ?? "") !== ""
 
+    // чат с Астрой — на острове монитора, где его открыли; голос внутри чата остаётся в чате
+    readonly property bool chatOn: Assistant.chat && screenName !== "" && Assistant.chatScreen === screenName && mode === "compact"
     // ассистент важнее всего: с ним сейчас разговаривают голосом
-    readonly property bool assist: Assistant.showing && Assistant.voice && !Assistant.windowed && mode === "compact"
+    readonly property bool assist: Assistant.showing && Assistant.voice && !Assistant.windowed && mode === "compact" && !chatOn
     // уведомление важнее всплывашки; пока открыт плеер/погода — не перебиваем
-    readonly property bool notif: Notifs.popup !== null && mode === "compact" && !assist
+    readonly property bool notif: Notifs.popup !== null && mode === "compact" && !assist && !chatOn
     property var lastNotif: null
     Connections { target: Notifs; function onPopupChanged() { if (Notifs.popup) root.lastNotif = Notifs.popup; } }
-    readonly property bool toast: Activity.shown && mode === "compact" && !notif && !assist
+    readonly property bool toast: Activity.shown && mode === "compact" && !notif && !assist && !chatOn
     readonly property bool toastImage: Activity.image !== ""
 
-    strong: mode !== "compact" || toast || notif || assist
+    strong: mode !== "compact" || toast || notif || assist || chatOn
     // Астра — как новая Siri: сверху остаётся обычный остров (часы, трек), снизу он раскрывается, на стыке —
     // свет (LiquidLens без преломления: под светом блюр и прозрачность темы, как у остального острова)
     property var shotView: null            // ScreencopyView экрана (Bar.qml)
@@ -51,13 +55,13 @@ Island {
     Component.onCompleted: if (assist) openLens()       // остров на AOD создаётся, когда Вега уже слушает
     Timer { id: lensTimer; interval: 60; onTriggered: root.lens = root.assist }
     cardRadius: lens ? 46 : Theme.radiusCard
-    targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
+    targetWidth: chatOn ? Math.max(compact.implicitWidth + 30, 540) : lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
                : mode === "media" ? Math.max(500, compact.implicitWidth + 30)
                : mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
                : mode === "calendar" ? Math.max(380, compact.implicitWidth + 30)
                : mode === "tasks" ? Math.max(440, compact.implicitWidth + 30)
                : mode === "clip" ? Math.max(580, compact.implicitWidth + 30) : compact.implicitWidth + 30
-    targetHeight: lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
+    targetHeight: chatOn ? Theme.barHeight + (chatLoader.item ? chatLoader.item.implicitHeight : 120) : lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
                 : lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
                 : mode === "media" ? (mediaLoader.item ? mediaLoader.item.implicitHeight : 226) : mode === "weather" ? 196 : mode === "calendar" ? (calLoader.item ? calLoader.item.implicitHeight : 328)
                 : mode === "tasks" ? (tasksLoader.item ? tasksLoader.item.implicitHeight : 300)
@@ -426,6 +430,21 @@ Island {
             cursorShape: Qt.PointingHandCursor
             onClicked: Assistant.busy ? Assistant.stop() : Assistant.dismiss()
         }
+    }
+
+    // ───────────── чат с Астрой ─────────────
+    // компакт (часы, трек) остаётся сверху, чат раскрывается под ним
+    Loader {
+        id: chatLoader
+        anchors { fill: parent; topMargin: Theme.barHeight - 6 }
+        active: root.chatOn || opacity > 0
+        focus: root.chatOn
+        opacity: root.chatOn ? 1 : 0
+        scale: root.chatOn ? 1 : 0.94
+        transformOrigin: Item.Top
+        Behavior on opacity { Anim { kind: "effects"; ms: root.chatOn ? 320 : 160 } }
+        Behavior on scale { Anim { kind: "spatial" } }
+        sourceComponent: AstraChat {}
     }
 
     // ───────────── уведомление ─────────────

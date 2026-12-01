@@ -195,6 +195,7 @@ hl.bind("SUPER + Escape", hl.dsp.exec_cmd("qs ipc -c glass call lock lock"))
 hl.bind("SUPER + slash", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call hotkeys toggle"))
 hl.bind("SUPER + A", hl.dsp.exec_cmd("qs ipc -c glass call assistant talk"))   -- ассистент: спросить голосом (второй раз — стоп)
 hl.bind("SUPER + ALT + A", hl.dsp.exec_cmd("qs ipc -c glass call assistant listenClaude"))   -- то же, но сразу у Claude
+hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("qs ipc -c glass call assistant chat"))   -- чат с Астрой в острове: писать текстом (второй раз — закрыть)
 hl.bind("SUPER + SPACE", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call launcher toggle"))
 hl.bind("SUPER + PERIOD", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call launcher emoji"))
 hl.bind("SUPER + W", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs ipc -c glass call picker toggle"))
@@ -204,7 +205,7 @@ hl.bind("SUPER + C", hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/nofs.sh qs i
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh region"))
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh pretty"))
 hl.bind("Print", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh full"))
-hl.bind("SUPER + SHIFT + G", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh lens"))
+hl.bind("SUPER + SHIFT + G", hl.dsp.exec_cmd("~/.config/hypr/scripts/screenshot.sh lens"))   -- область в Google Lens (вращение мышкой — Астре, см. настройки)
 hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd("~/.config/hypr/scripts/record.sh toggle"))
 
 -- фокус: стрелки и hjkl

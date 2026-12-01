@@ -42,7 +42,7 @@ from datetime import datetime
 import httpx2
 import numpy as np
 
-from . import activity, chime, config, feedback, games, housekeeping, lessons, morning, studio
+from . import activity, chime, config, feedback, games, housekeeping, lessons, look, morning, studio
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import not_name, route, sound, wake
@@ -632,6 +632,17 @@ class Daemon:
         if cmd == "ask" and msg.get("text", "").strip():
             self.voice.stop()
             self.start(self.ask(msg["text"].strip(), voice=False, speak=msg.get("speak"), to=msg.get("to")))
+        elif cmd == "look":
+            # покрутил мышкой и выделил область (screenshot.sh astra): снимок — к вопросу и к продолжению разговора
+            image = look.area(msg.get("path", ""))
+            if image is None:
+                await self.emit("error", text="Снимок не открылся")
+                return
+            self.voice.stop()
+            self.local_brain.pin(image)
+            self.start(self.ask(look.LOOK_TEXT, voice=False, speak=False))
+        elif cmd == "unpin":
+            self.local_brain.unpin()
         elif cmd == "listen" and movie.on:                       # Super+A после «режима кино» — снова на связи
             movie.on = False
             print("режим кино кончился", flush=True)

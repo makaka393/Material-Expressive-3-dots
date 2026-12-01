@@ -35,6 +35,11 @@ WHOLE = re.compile(r"экран|монитор")
 SHOT = re.compile(r"\bскрин\w*|скриншот\w*|снимк\w* экрана|снимок экрана")
 SHOTS = Path.home() / "Pictures" / "Screenshots"
 SHOT_MAX = 1920
+SHOT_BYTES = 25 * 1024 * 1024
+# покрутил мышкой и выделил область (screenshot.sh astra) — с этим служба спрашивает модель
+LOOK_TEXT = ("Вот снимок области экрана, которую я выделил. Если понятно, что с ним нужно (ошибка, текст на другом "
+             "языке, вопрос, задача) — сразу помоги. Если непонятно — в одном предложении скажи, что видишь, и спроси, "
+             "что с этим сделать.")
 # просьба что-то сделать с экраном — не «посмотри»: «убери фильтр с экрана» делала снимок и запрещала
 # инструменты (eval 2026-11-16); «посмотри», «прочитай», «переведи» в этот список не входят
 COMMAND = re.compile(r"^(\w+,? ){0,2}(убери|убрать|выключи|включи|вруби|выруби|сделай|поставь|верни|смени|поменяй|"
@@ -123,6 +128,17 @@ async def screenshot() -> tuple[bytes, str] | None:
     if img:
         return _fit(img), "картинка из буфера обмена (скриншотов в папке нет)"
     return None
+
+
+def area(path: str) -> bytes | None:
+    """Выделенная область от screenshot.sh: только файл из папки скриншотов и не больше SHOT_BYTES — иначе None."""
+    try:
+        p = Path(path).resolve()
+        if p.parent != SHOTS.resolve() or not p.is_file() or p.stat().st_size > SHOT_BYTES:
+            return None
+        return _fit(p.read_bytes())
+    except OSError:
+        return None
 
 
 async def _bytes(*argv: str) -> bytes:
