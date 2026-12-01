@@ -19,9 +19,12 @@ Island {
         return (name || "??").slice(0, 2).toUpperCase();
     }
 
+    // без Hyprland раскладку сообщает мост Solium (Hypr.qml)
+    Binding { when: !Hypr.hyprland && Hypr.layoutName !== ""; target: root; property: "layout"; value: root.code(Hypr.layoutName) }
+
     Process {
         command: ["hyprctl", "devices", "-j"]
-        running: true
+        running: Hypr.hyprland
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -34,7 +37,7 @@ Island {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr.hyprland ? Hyprland : null
         function onRawEvent(ev) {
             if (ev.name !== "activelayout") return;
             // данные: «клавиатура,раскладка» (в названии раскладки тоже бывают запятые).
@@ -81,6 +84,6 @@ Island {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        onClicked: Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "next"])
+        onClicked: Hypr.nextLayout()
     }
 }

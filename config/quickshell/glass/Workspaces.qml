@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 
 // Воркспейсы 1..N. Активный — «жидкая» пилюля primary, которая
 // тянется передним краем и догоняет задним (как в M3 Expressive).
@@ -9,18 +8,13 @@ Island {
 
     readonly property int count: Theme.workspaceCount
     readonly property int cell: 30
-    readonly property int activeId: Hyprland.focusedMonitor?.activeWorkspace?.id ?? 1
+    readonly property int activeId: Hypr.activeWorkspace
     readonly property bool inRange: activeId >= 1 && activeId <= count
     readonly property int target: Math.max(0, Math.min(count - 1, activeId - 1))
 
     targetWidth: count * cell + 10 + (inRange ? 0 : cell + 4)
 
-    function occupied(id) {
-        const list = Hyprland.workspaces.values;
-        for (let i = 0; i < list.length; i++)
-            if (list[i].id === id) return list[i].toplevels.values.length > 0;
-        return false;
-    }
+    function occupied(id) { return Hypr.occupied(id); }
 
     // края индикатора анимируются с разной скоростью → эффект растяжения
     property bool movingRight: true

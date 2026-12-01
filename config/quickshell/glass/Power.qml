@@ -37,7 +37,7 @@ Island {
     readonly property var actions: [
         { id: "lock",     icon: "lock",               label: I18n.t("Заблокировать", "Lock"), cmd: [],                              confirm: false },
         { id: "suspend",  icon: "bedtime",            label: I18n.t("Сон", "Sleep"),           cmd: ["systemctl", "suspend"],        confirm: false },
-        { id: "logout",   icon: "logout",             label: I18n.t("Выйти", "Log out"),         cmd: ["hyprctl", "dispatch", "exit"], confirm: true },
+        { id: "logout",   icon: "logout",             label: I18n.t("Выйти", "Log out"),         cmd: [], confirm: true },
         { id: "reboot",   icon: "restart_alt",        label: I18n.t("Перезагрузить", "Restart"), cmd: ["systemctl", "reboot"],         confirm: true },
         { id: "poweroff", icon: "power_settings_new", label: I18n.t("Выключить", "Shut down"),     cmd: ["systemctl", "poweroff"],       confirm: true }
     ]
@@ -47,7 +47,7 @@ Island {
         if (a.confirm && armed !== a.id) { armed = a.id; disarm.restart(); return; }
         open = false; armed = "";
         if (a.id === "lock") { Locker.lock(); return; }
-        if (a.id === "logout") { Hypr.dispatch("exit", "hl.dsp.exit()"); return; }
+        if (a.id === "logout") { Hypr.exit(); return; }
         // перед сном запираем экран: после пробуждения — экран блокировки, а не рабочий стол
         if (a.id === "suspend") { Locker.lock(); Quickshell.execDetached(["sh", "-c", "sleep 0.8; exec systemctl suspend"]); return; }
         Quickshell.execDetached(a.cmd);

@@ -6,6 +6,8 @@
   clip-store.py text <папка> <текст>   — текст, брошенный на остров
   clip-store.py shelf <папка> <путь>…  — файлы на полку: копия reflink (на btrfs мгновенно и места не занимает,
                                          пока оригинал не меняли), с другого диска — ссылка на сам файл
+  clip-store.py windows <папка> <история> <мс>  — что скопировали в Windows после <мс>: общая история буфера
+                                         двойной загрузки (Shared/_sync/clipboard/history.jsonl, пишет clipsync)
 
 Пароли из менеджеров (KeePassXC и др. помечают их x-kde-passwordManagerHint) не запоминаются."""
 import hashlib
@@ -56,12 +58,14 @@ def emit(**kw):
     print(json.dumps(kw, ensure_ascii=False), flush=True)
 
 
-def text_entry(d: Path, text: str, source: str):
+def text_entry(d: Path, text: str, source: str, t: int = 0):
     data = text.encode()
     if not text.strip() or len(data) > TEXT_MAX:
         return
     p = store(d, data, "txt")
-    emit(id=p.stem, kind="text", file=str(p), mime="text/plain", preview=text[:PREVIEW], len=len(text), app=source)
+    extra = {"t": t} if t else {}
+    emit(id=p.stem, kind="text", file=str(p), mime="text/plain", preview=text[:PREVIEW], len=len(text), app=source,
+         **extra)
 
 
 def watch(d: Path):
@@ -125,6 +129,23 @@ def shelf(d: Path, srcs):
              t=int(time.time() * 1000))
 
 
+def windows(d: Path, history: Path, since: int):
+    try:
+        lines = history.read_text(encoding="utf-8").splitlines()
+    except OSError:                              # общий диск не подключён
+        return
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("os") != "windows" or not isinstance(e.get("text"), str):
+            continue
+        t = int(float(e.get("t") or 0) * 1000)
+        if t > since:                            # CRLF из Windows — в LF, как и при вставке в Linux (clipsync)
+            text_entry(d, e["text"].replace("\r\n", "\n"), "windows", t)
+
+
 def main():
     mode, d = sys.argv[1], Path(sys.argv[2])
     d.mkdir(parents=True, exist_ok=True)
@@ -134,6 +155,8 @@ def main():
         text_entry(d, sys.argv[3] if len(sys.argv) > 3 else "", "")
     elif mode == "shelf":
         shelf(d, sys.argv[3:])
+    elif mode == "windows":
+        windows(d, Path(sys.argv[3]), int(sys.argv[4]))
 
 
 if __name__ == "__main__":

@@ -2,12 +2,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 // Буфер обмена с памятью и полка для файлов — живут в острове (DynamicIsland → ClipCard).
 //  · всё, что копируешь (текст, картинки, файлы из файлового менеджера), запоминается: последние `keep`
 //    и закреплённые — без срока. Пароли из менеджеров паролей не запоминаются (scripts/clip-store.py);
 //  · полка: брось файл на остров — полежит, пока не заберёшь (перетащи обратно) или `shelfDays` дней.
+//  · двойная загрузка: что копировали в Windows (общая история clipsync на диске /mnt/shared), появляется
+//    здесь при запуске оболочки с подписью «Windows».
 // Хранится в ~/.local/share/glass/{clipboard,shelf}. Super+C — открыть буфер.
 //   qs ipc -c glass call clip toggle | open | shelf | close
 Singleton {
@@ -18,6 +19,8 @@ Singleton {
     readonly property string shelfDir: base + "/shelf"
     readonly property string script: Quickshell.shellPath("scripts/clip-store.py")
     readonly property int keep: 60                 // незакреплённых записей
+    readonly property string winHistory: "/mnt/shared/Shared/_sync/clipboard/history.jsonl"
+    property double winSeen: 0                     // время последней записи из Windows, что уже здесь (мс)
     readonly property int shelfDays: 7
 
     // [{ id, kind: "text" | "image" | "files", file, mime, preview, len, app, pinned, t }] — свежие сверху
@@ -44,7 +47,7 @@ Singleton {
 
     function show(t, kb, scr) {
         tab = t || "clip";
-        screen = scr || (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "");
+        screen = scr || Hypr.focusedScreen;
         keys = !!kb;
         query = "";
         sel = 0;
@@ -60,9 +63,9 @@ Singleton {
         let list = items.slice(), pinned = false, app = e.app;
         const i = list.findIndex(x => x.id === e.id);
         // то же самое ещё раз — наверх; откуда скопировали, помним первое (при старте оболочки wl-paste
-        // присылает текущий буфер, а активно уже другое окно)
-        if (i >= 0) { pinned = list[i].pinned; app = list[i].app || e.app; list.splice(i, 1); }
-        list.unshift(Object.assign({}, e, { pinned: pinned, app: app, t: Date.now() }));
+        // присылает текущий буфер, а активно уже другое окно). Скопированное в Windows так и подписываем.
+        if (i >= 0) { pinned = list[i].pinned; app = e.app === "windows" ? e.app : list[i].app || e.app; list.splice(i, 1); }
+        list.unshift(Object.assign({}, e, { pinned: pinned, app: app, t: e.t || Date.now() }));
         let n = 0;
         const drop = [];
         list = list.filter(x => { if (x.pinned || ++n <= keep) return true; drop.push(x); return false; });
@@ -136,7 +139,7 @@ Singleton {
     function uri(f) { return "file://" + encodeURI(f.path); }
 
     // ── хранение: один index.json, пишет только оболочка (скрипт кладёт лишь файлы записей)
-    function save() { if (loaded) index.setText(JSON.stringify({ items: items, files: files })); }
+    function save() { if (loaded) index.setText(JSON.stringify({ items: items, files: files, winSeen: winSeen })); }
     function expire() {
         const old = Date.now() - shelfDays * 86400000;
         for (const f of files.filter(x => (x.t || 0) < old)) unshelve(f.id);
@@ -157,12 +160,26 @@ Singleton {
                 const d = JSON.parse(text());
                 root.items = (d.items || []).filter(x => x && x.id && x.file);
                 root.files = (d.files || []).filter(x => x && x.id && x.path);
+                root.winSeen = d.winSeen || 0;
             } catch (e) {}
             root.loaded = true;
             root.expire();
+            winImport.running = true;
             watcher.running = true;
         }
-        onLoadFailed: { root.loaded = true; watcher.running = true; }
+        onLoadFailed: { root.loaded = true; winImport.running = true; watcher.running = true; }
+    }
+
+    // скопированное в Windows с прошлого раза: старые сначала, чтобы свежие легли наверх
+    Process {
+        id: winImport
+        command: ["python3", root.script, "windows", root.itemsDir, root.winHistory, String(Math.floor(root.winSeen))]
+        stdout: SplitParser {
+            onRead: line => {
+                try { const e = JSON.parse(line); root.add(e); root.winSeen = Math.max(root.winSeen, e.t); } catch (x) {}
+            }
+        }
+        onExited: root.save()
     }
 
     // каждое копирование: wl-paste --watch запускает скрипт, тот кладёт файл и печатает строку JSON

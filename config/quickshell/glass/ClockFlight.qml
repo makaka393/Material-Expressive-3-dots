@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 
 // «Одни часы» (Config.oneClock): часы перелетают между столом, AOD и замком, как на ColorOS.
 //   стол → AOD   — AodFace взлетает с места виджета «Часы» (dockGeom);
@@ -33,13 +32,9 @@ Singleton {
     property string lifted: ""
 
     // есть ли окна на активном рабочем столе монитора
-    function hasWindows(screen) {
-        const m = Hyprland.monitors.values.find(x => x.name === screen);
-        const ws = m ? m.activeWorkspace : null;
-        return !!ws && ws.toplevels.values.length > 0;
-    }
+    function hasWindows(screen) { return Hypr.hasWindows(screen); }
     // монитор с фокусом (по нему и летим)
-    readonly property string focused: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : (Quickshell.screens[0]?.name ?? "")
+    readonly property string focused: Hypr.focusedScreen
 
     // ── окна перелёта (FlightWindow): имя экрана → окно
     property var wins: ({})

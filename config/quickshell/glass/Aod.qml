@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 
@@ -54,7 +53,7 @@ PanelWindow {
 
     // экран — явно: монитор, где сейчас фокус, иначе первый. Без этого окно оставалось на мониторе, которого уже
     // нет (убрали тестовый headless 2026-10-21), и AOD не рисовался: «Could not create EGL surface»
-    screen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""))
+    screen: Quickshell.screens.find(s => s.name === Hypr.focusedScreen)
             ?? Quickshell.screens[0] ?? null
 
     anchors { top: true; bottom: true; left: true; right: true }

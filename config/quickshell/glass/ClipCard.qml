@@ -304,9 +304,15 @@ FocusScope {
                                 sourceSize.width: 28; sourceSize.height: 28
                                 asynchronous: true
                             }
+                            Icon {      // скопировано в Windows (двойная загрузка, общий буфер)
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: tile.it.app === "windows"
+                                name: "desktop_windows"; size: 13
+                                color: tile.image ? "white" : tile.it.pinned ? Qt.alpha(Theme.primaryContainerFg, 0.75) : Theme.fgVariant
+                            }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: root.ago(tile.it.t)
+                                text: (tile.it.app === "windows" ? "Windows · " : "") + root.ago(tile.it.t)
                                 size: 11; weight: 600; elide: Text.ElideNone
                                 color: tile.image ? "white" : tile.it.pinned ? Qt.alpha(Theme.primaryContainerFg, 0.75) : Theme.fgVariant
                             }

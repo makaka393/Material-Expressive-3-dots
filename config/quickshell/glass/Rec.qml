@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 // Запись экрана: состояние + команды. Саму запись делает ~/.config/hypr/scripts/record.sh,
 // он же пишет состояние в $XDG_RUNTIME_DIR/glass-rec.json — бар просто следит за файлом.
@@ -30,7 +29,7 @@ Singleton {
     property int menuToken: 0
 
     function openMenu() {
-        menuScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        menuScreen = Hypr.focusedScreen;
         menuToken++;
     }
     function start() {
