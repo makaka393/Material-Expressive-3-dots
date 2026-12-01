@@ -7,10 +7,18 @@ Item {
     required property var task
     property bool showDue: true
     property bool done: false
+    property int order: 0                  // место в списке: строки появляются каскадом (Config.fxStagger)
+    property bool animate: true            // каскад — только когда список только что открыли, не при синхронизации
 
     implicitHeight: 36
-    opacity: done ? 0.45 : 1
-    Behavior on opacity { Anim { kind: "effects" } }
+    property real intro: animate && Config.fxStagger && !Config.reduceMotion ? 0 : 1
+    opacity: (done ? 0.45 : 1) * intro
+    transform: Translate { y: (1 - row.intro) * 10 }
+    SequentialAnimation {
+        running: row.intro < 1
+        PauseAnimation { duration: Math.min(row.order, 10) * 35 }
+        Anim { target: row; property: "intro"; to: 1; kind: "spatial"; ms: 420 }
+    }
 
     readonly property bool late: task.due !== "" && task.due < Google.today
     readonly property color ink: Theme.primaryText

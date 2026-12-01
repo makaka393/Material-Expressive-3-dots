@@ -186,7 +186,7 @@ PanelWindow {
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.94
         Behavior on y { Anim { kind: "spatial" } }
-        Behavior on opacity { Anim { kind: "effects"; duration: win.open ? 260 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: win.open ? 260 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
 
         GlassSurface { anchors.fill: parent; radius: 32; strong: true; sheenEnd: 0.3 }

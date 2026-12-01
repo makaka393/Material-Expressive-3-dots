@@ -15,7 +15,12 @@ Item {
     readonly property int today: shift === 0 ? now.getDate() : -1
     readonly property int cell: 38
     property bool agenda: false
+    property bool input: true                               // поле «задача на этот день» (у виджета на столе нет)
     property string sel: ""                                 // выбранный день "ГГГГ-ММ-ДД"
+    // день только что выбрали — его план входит каскадом; при синхронизации строки не мигают
+    property bool fresh: true
+    onSelChanged: { fresh = true; freshOff.restart(); }
+    Timer { id: freshOff; running: true; interval: 900; onTriggered: root.fresh = false }
     readonly property real gridHeight: 12 + 36 + 6 + 22 + 6 + root.cell * (root.lead + root.days > 35 ? 6 : 5) + 14
     readonly property real agendaHeight: agenda && sel !== "" ? dayBox.implicitHeight + 8 : 0
     implicitHeight: gridHeight + agendaHeight
@@ -167,8 +172,18 @@ Item {
                 Repeater {
                     model: dayBox.evs
                     Item {
+                        id: evRow
                         required property var modelData
+                        required property int index
                         width: dayList.width; height: 32
+                        property real intro: root.fresh && Config.fxStagger && !Config.reduceMotion ? 0 : 1
+                        opacity: intro
+                        transform: Translate { y: (1 - evRow.intro) * 10 }
+                        SequentialAnimation {
+                            running: evRow.intro < 1
+                            PauseAnimation { duration: Math.min(evRow.index, 10) * 35 }
+                            Anim { target: evRow; property: "intro"; to: 1; kind: "spatial"; ms: 420 }
+                        }
                         Label {
                             id: evTime
                             anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
@@ -193,8 +208,11 @@ Item {
                     model: dayBox.tks
                     TaskRow {
                         required property var modelData
+                        required property int index
                         width: dayList.width; height: 32
                         task: modelData
+                        order: index + dayBox.evs.length
+                        animate: root.fresh
                         showDue: false
                     }
                 }
@@ -202,6 +220,7 @@ Item {
         }
         Item { width: 1; height: 4 }
         TaskInput {
+            visible: root.input
             width: parent.width
             due: root.sel
             hint: I18n.t("Задача на этот день…", "Task for this day…")

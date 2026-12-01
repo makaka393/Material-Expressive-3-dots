@@ -7,6 +7,9 @@ Item {
     id: root
 
     readonly property var items: Google.inList(Google.listId)
+    // карточку только что открыли — строки входят каскадом; потом (синхронизация, новые задачи) — сразу
+    property bool fresh: true
+    Timer { running: true; interval: 900; onTriggered: root.fresh = false }
     readonly property int shown: Math.min(Math.max(items.length, 1), 7)
     implicitHeight: 14 + 40 + 6 + shown * 36 + 10 + input.implicitHeight + 16
 
@@ -61,11 +64,12 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             delegate: TaskRow {
                 required property var modelData
+                required property int index
                 width: list.width
                 task: modelData
+                order: index
+                animate: root.fresh
             }
-            add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220 } }
-            remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 160 } }
             displaced: Transition { NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic } }
             Label {
                 anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }

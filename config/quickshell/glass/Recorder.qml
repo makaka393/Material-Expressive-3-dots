@@ -165,7 +165,7 @@ Island {
         spacing: 4
         opacity: root.open ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { Anim { kind: "effects"; duration: root.open ? 320 : 120 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.open ? 320 : 120 } }
 
         // область / весь экран — сегментированная кнопка M3
         Rectangle {

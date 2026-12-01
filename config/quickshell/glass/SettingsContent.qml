@@ -9,9 +9,13 @@ Item {
     id: root
     signal close()
     property string section: "look"
+    // смена раздела: новый въезжает справа и проявляется (общая ось X M3)
+    property real pageIn: 1
+    onSectionChanged: if (!Config.reduceMotion) pageAnim.restart()
+    NumberAnimation { id: pageAnim; target: root; property: "pageIn"; from: 0; to: 1; duration: Math.round(340 * Theme.motionScale); easing.type: Easing.OutCubic }
     // высота окна под раздел: AOD длинный (два ряда часов), «Язык» короткий
     // не ниже меню слева: у выключенной Веги раздел короткий, и «Язык» вылезал за край окна
-    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "player" ? 900 : section === "assistant" ? asPage.wantHeight : Theme.m3 ? 830 : 930)
+    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "player" ? 900 : section === "motion" ? 820 : section === "bar" ? 900 : section === "assistant" ? asPage.wantHeight : Theme.m3 ? 830 : 930)
 
     readonly property string wallSrc: Quickshell.env("HOME") + "/.cache/matugen/wallpaper"
     readonly property string frameSrc: Quickshell.env("HOME") + "/.cache/matugen/frame.png"
@@ -315,7 +319,9 @@ Item {
             Repeater {
                 model: [{ id: "look", icon: "palette", t: I18n.t("Оформление", "Appearance") },
                         { id: "aod", icon: "bedtime", t: "Always On Display" },
+                        { id: "bar", icon: "toolbar", t: I18n.t("Бар и остров", "Bar and island") },
                         { id: "player", icon: "music_note", t: I18n.t("Плеер", "Player") },
+                        { id: "motion", icon: "animation", t: I18n.t("Движение", "Motion") },
                         { id: "assistant", icon: "auto_awesome", t: I18n.t("Ассистент", "Assistant") },
                         { id: "lang", icon: "translate", t: I18n.t("Язык", "Language") }]
                 Rectangle {
@@ -342,6 +348,8 @@ Item {
     Item {
         id: page
         visible: root.section === "look"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
         anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
 
         IconButton {
@@ -573,6 +581,8 @@ Item {
     Item {
         id: aodPage
         visible: root.section === "aod"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
         anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
 
         IconButton {
@@ -865,6 +875,8 @@ Item {
     Item {
         id: asPage
         visible: root.section === "assistant"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
         anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
         // по высоте, к которой идёт раскрытие, а не по текущей: окно и «Расширенные» растут одной пружинкой
         readonly property real advTarget: Assistant.cfg.advanced ? advCol.height + 6 : 0
@@ -1182,6 +1194,8 @@ Item {
     Item {
         id: playerPage
         visible: root.section === "player"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
         anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
 
         IconButton {
@@ -1355,10 +1369,246 @@ Item {
         }
     }
 
+    // ── справа: раздел «Движение» — скорость и упругость анимаций оболочки и окон Hyprland (Motion.qml),
+    // стиль появления окон и смены стола, эффекты
+    Item {
+        id: motionPage
+        visible: root.section === "motion"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
+        anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
+        IconButton {
+            anchors { top: parent.top; right: parent.right; topMargin: -6; rightMargin: -6 }
+            icon: "close"; size: 40; iconSize: 22
+            onClicked: root.close()
+        }
+        Flickable {
+            anchors.fill: parent
+            contentHeight: mtCol.height + 20
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: mtCol
+                width: motionPage.width
+                spacing: 10
+                Column {
+                    width: parent.width
+                    spacing: 4
+                    Label { text: I18n.t("Движение и эффекты", "Motion and effects"); size: 26; weight: 750; elide: Text.ElideNone }
+                    Label { text: I18n.t("Анимации оболочки, окон и рабочих столов", "Animations of the shell, windows and workspaces"); size: 14; color: Theme.fgVariant; elide: Text.ElideNone }
+                }
+                Item { width: 1; height: 6 }
+                Label { text: I18n.t("Скорость", "Speed"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                BigSlider {
+                    width: parent.width
+                    icon: "speed"
+                    from: 0.5; to: 2; step: 0.05; origin: 1
+                    value: Config.motionSpeed
+                    text: Math.abs(Config.motionSpeed - 1) < 0.01 ? I18n.t("обычная", "normal") : "×" + Config.motionSpeed.toFixed(2).replace(/0$/, "")
+                    onMoved: v => Config.motionSpeed = v
+                }
+                Label { topPadding: 6; text: I18n.t("Упругость", "Springiness"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "calm", t: I18n.t("Спокойно", "Calm") }, { id: "normal", t: I18n.t("Обычно", "Normal") },
+                              { id: "bouncy", t: I18n.t("Пружинисто", "Bouncy") }]
+                    current: Config.motionBounce
+                    onPicked: v => Config.motionBounce = v
+                }
+                Label { topPadding: 6; text: I18n.t("Окна появляются", "Windows appear"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "popin", t: I18n.t("Всплывают", "Pop in") }, { id: "slide", t: I18n.t("Выезжают", "Slide") },
+                              { id: "fade", t: I18n.t("Проявляются", "Fade") }]
+                    current: Config.winStyle
+                    onPicked: v => Config.winStyle = v
+                }
+                Label { topPadding: 6; text: I18n.t("Смена рабочего стола", "Workspace switch"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "slide", t: I18n.t("Вбок", "Sideways") }, { id: "slidevert", t: I18n.t("Вверх", "Vertical") },
+                              { id: "slidefade", t: I18n.t("Вбок, растворяясь", "Slide + fade") }, { id: "fade", t: I18n.t("Растворение", "Fade") }]
+                    current: Config.wsStyle
+                    onPicked: v => Config.wsStyle = v
+                }
+                Label { topPadding: 6; text: I18n.t("Эффекты", "Effects"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                Repeater {
+                    model: [{ k: "fxRipple", icon: "touch_app", t: I18n.t("Рябь при нажатии на кнопки", "Ripple when pressing buttons") },
+                            { k: "fxStagger", icon: "format_list_bulleted", t: I18n.t("Строки списков появляются каскадом", "List rows cascade in") },
+                            { k: "reduceMotion", icon: "motion_photos_off", t: I18n.t("Меньше движения: короче и без отскока", "Reduce motion: shorter, no bounce") }]
+                    Rectangle {
+                        id: mo
+                        required property var modelData
+                        readonly property bool on: !!Config[modelData.k]
+                        width: parent.width; height: 52
+                        radius: on ? 18 : 26
+                        color: on ? Theme.secondaryContainer : Theme.glassChip
+                        Behavior on radius { Anim { kind: "fast" } }
+                        Behavior on color { ColorAnimation { duration: 160 } }
+                        Icon { id: moIcon; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                               name: mo.modelData.icon; size: 20; fill: mo.on ? 1 : 0; color: mo.on ? Theme.secondaryContainerFg : Theme.fg }
+                        Label { anchors { left: moIcon.right; leftMargin: 12; right: moSw.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: mo.modelData.t; size: 14; weight: 600; color: mo.on ? Theme.secondaryContainerFg : Theme.fg }
+                        M3Switch { id: moSw; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                   scale: 0.85; checked: mo.on; onToggled: Config[mo.modelData.k] = !mo.on }
+                        MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: Config[mo.modelData.k] = !mo.on }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── справа: раздел «Бар и остров» — что видно в компакте острова, раскрытие плеера, скругление карточек,
+    // число рабочих столов, город погоды (поиск через Open-Meteo)
+    Item {
+        id: barPage
+        visible: root.section === "bar"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
+        anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
+        IconButton {
+            anchors { top: parent.top; right: parent.right; topMargin: -6; rightMargin: -6 }
+            icon: "close"; size: 40; iconSize: 22
+            onClicked: root.close()
+        }
+        property var found: []
+        function search(q) {
+            q = q.trim();
+            if (q.length < 2) { found = []; return; }
+            const xhr = new XMLHttpRequest();
+            xhr.onreadystatechange = () => {
+                if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+                try { barPage.found = (JSON.parse(xhr.responseText).results || []).slice(0, 5); } catch (e) {}
+            };
+            xhr.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=5&language=" + Config.lang + "&name=" + encodeURIComponent(q));
+            xhr.send();
+        }
+        Timer { id: cityTyping; interval: 350; onTriggered: barPage.search(cityInput.text) }
+        Flickable {
+            anchors.fill: parent
+            contentHeight: brCol.height + 20
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: brCol
+                width: barPage.width
+                spacing: 10
+                Column {
+                    width: parent.width
+                    spacing: 4
+                    Label { text: I18n.t("Бар и остров", "Bar and island"); size: 26; weight: 750; elide: Text.ElideNone }
+                    Label { text: I18n.t("Что видно в баре и как раскрывается остров", "What the bar shows and how the island opens"); size: 14; color: Theme.fgVariant; elide: Text.ElideNone }
+                }
+                Item { width: 1; height: 6 }
+                Label { text: I18n.t("В острове", "In the island"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                Repeater {
+                    model: [{ k: "islandDate", icon: "today", t: I18n.t("Дата рядом с часами", "Date next to the clock") },
+                            { k: "islandWeather", icon: "partly_cloudy_day", t: I18n.t("Погода", "Weather") },
+                            { k: "islandCalendar", icon: "calendar_month", t: I18n.t("Календарь и задачи", "Calendar and tasks") },
+                            { k: "islandTrack", icon: "music_note", t: I18n.t("Текущий трек", "Current track") },
+                            { k: "islandPeek", icon: "unfold_more", t: I18n.t("Новый трек — ненадолго раскрыть плеер", "New track — briefly open the player") }]
+                    Rectangle {
+                        id: isl
+                        required property var modelData
+                        readonly property bool on: !!Config[modelData.k]
+                        width: parent.width; height: 52
+                        radius: on ? 18 : 26
+                        color: on ? Theme.secondaryContainer : Theme.glassChip
+                        Behavior on radius { Anim { kind: "fast" } }
+                        Behavior on color { ColorAnimation { duration: 160 } }
+                        Icon { id: islIcon; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                               name: isl.modelData.icon; size: 20; fill: isl.on ? 1 : 0; color: isl.on ? Theme.secondaryContainerFg : Theme.fg }
+                        Label { anchors { left: islIcon.right; leftMargin: 12; right: islSw.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: isl.modelData.t; size: 14; weight: 600; color: isl.on ? Theme.secondaryContainerFg : Theme.fg }
+                        M3Switch { id: islSw; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                   scale: 0.85; checked: isl.on; onToggled: Config[isl.modelData.k] = !isl.on }
+                        MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: Config[isl.modelData.k] = !isl.on }
+                    }
+                }
+                BigSlider {
+                    width: parent.width
+                    visible: Config.islandPeek
+                    icon: "timer"
+                    from: 1; to: 8; step: 0.5
+                    value: Config.islandPeekSec
+                    text: I18n.t("плеер держится ", "player stays ") + String(Config.islandPeekSec).replace(".", I18n.t(",", ".")) + I18n.t(" с", " s")
+                    onMoved: v => Config.islandPeekSec = v
+                }
+                Label { topPadding: 6; text: I18n.t("Скругление карточек", "Card roundness"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                BigSlider {
+                    width: parent.width
+                    icon: "rounded_corner"
+                    from: 12; to: 44; step: 1; origin: 28
+                    value: Config.cardRadius
+                    text: Config.cardRadius === 28 ? I18n.t("обычное · 28", "normal · 28") : String(Config.cardRadius)
+                    onMoved: v => Config.cardRadius = Math.round(v)
+                }
+                Label { topPadding: 6; text: I18n.t("Рабочих столов в баре", "Workspaces in the bar"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                BigSlider {
+                    width: parent.width
+                    icon: "view_column"
+                    from: 3; to: 10; step: 1
+                    value: Config.workspaceCount
+                    text: String(Config.workspaceCount)
+                    onMoved: v => Config.workspaceCount = Math.round(v)
+                }
+                Label { topPadding: 6; text: I18n.t("Город погоды", "Weather city"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                Rectangle {
+                    width: parent.width; height: 48; radius: 24
+                    color: cityInput.activeFocus ? Qt.alpha(Theme.fg, 0.12) : Theme.glassChip
+                    border.width: cityInput.activeFocus ? 2 : 0; border.color: Theme.primaryText
+                    Icon { id: cityIcon; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                           name: "location_on"; size: 20; fill: 1; color: Theme.primaryText }
+                    TextInput {
+                        id: cityInput
+                        anchors { left: cityIcon.right; leftMargin: 10; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                        color: Theme.fg; font.family: Theme.font; font.pixelSize: 14; clip: true
+                        selectionColor: Qt.alpha(Theme.primaryText, 0.4)
+                        onTextChanged: cityTyping.restart()
+                        Keys.onReturnPressed: if (barPage.found.length) cityPick.pick(barPage.found[0])
+                        Keys.onEscapePressed: { text = ""; focus = false; }
+                        Label {
+                            visible: cityInput.text === ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Theme.city + I18n.t(" — начни вводить другой город", " — type another city"); size: 14; color: Theme.fgVariant
+                        }
+                    }
+                }
+                Column {
+                    id: cityPick
+                    width: parent.width
+                    spacing: 4
+                    function pick(r) {
+                        Config.city = r.name; Config.lat = r.latitude; Config.lon = r.longitude;
+                        cityInput.text = ""; barPage.found = []; cityInput.focus = false;
+                    }
+                    Repeater {
+                        model: barPage.found
+                        Rectangle {
+                            id: cr
+                            required property var modelData
+                            width: cityPick.width; height: 46; radius: 16
+                            color: crMouse.containsMouse ? Qt.alpha(Theme.fg, 0.12) : Theme.glassChip
+                            Behavior on color { ColorAnimation { duration: 140 } }
+                            Label {
+                                anchors { left: parent.left; leftMargin: 18; right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                                text: cr.modelData.name + "  ·  " + [cr.modelData.admin1, cr.modelData.country].filter(x => x).join(", ")
+                                size: 14; weight: 550
+                            }
+                            MouseArea { id: crMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cityPick.pick(cr.modelData) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ── справа: раздел «Язык»
     Item {
         id: langPage
         visible: root.section === "lang"
+        opacity: root.pageIn
+        transform: Translate { x: (1 - root.pageIn) * 28 }
         anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
 
         IconButton {

@@ -20,6 +20,7 @@ Item {
         Behavior on radius { Anim { kind: "fast" } }
         Behavior on scale { Anim { kind: "fast" } }
         Behavior on color { ColorAnimation { duration: 160 } }
+        Ripple { id: ripple; anchors.fill: parent; radius: parent.radius; tint: pb.card.fillInk }
     }
     Icon {
         anchors.centerIn: parent
@@ -28,5 +29,6 @@ Item {
         fill: 1
         color: pb.card.fillInk
     }
-    MouseArea { id: pbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pb.card.player?.togglePlaying() }
+    MouseArea { id: pbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onPressed: m => ripple.burst(m.x, m.y); onClicked: pb.card.player?.togglePlaying() }
 }

@@ -118,7 +118,7 @@ Item {
         blurMax: 64
         blur: s.active ? 0.9 : 0
         saturation: s.active ? 0.12 : 0
-        Behavior on blur { Anim { kind: "effects"; duration: 450 } }
+        Behavior on blur { Anim { kind: "effects"; ms: 450 } }
     }
     // пелена AOD: при пробуждении рассеивается — экран «просыпается»
     Rectangle {

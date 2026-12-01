@@ -166,7 +166,7 @@ Island {
         spacing: 2
         opacity: root.menu ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { Anim { kind: "effects"; duration: root.menu ? 300 : 120 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.menu ? 300 : 120 } }
 
         Repeater {
             model: root.sinks

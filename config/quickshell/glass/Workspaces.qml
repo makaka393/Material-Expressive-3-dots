@@ -27,8 +27,8 @@ Island {
     }
     property real leftEdge: target
     property real rightEdge: target
-    Behavior on leftEdge { Anim { kind: root.movingRight ? "spatial" : "fast"; duration: root.movingRight ? 520 : 300 } }
-    Behavior on rightEdge { Anim { kind: root.movingRight ? "fast" : "spatial"; duration: root.movingRight ? 300 : 520 } }
+    Behavior on leftEdge { Anim { kind: root.movingRight ? "spatial" : "fast"; ms: root.movingRight ? 520 : 300 } }
+    Behavior on rightEdge { Anim { kind: root.movingRight ? "fast" : "spatial"; ms: root.movingRight ? 300 : 520 } }
 
     Item {
         id: track

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Widgets
 
 // Центральный остров в духе Dynamic Island.
-//  compact — часы · погода · текущий трек
+//  compact — часы · дата · погода · календарь · текущий трек (что показывать — «Бар и остров» в настройках)
 //  media   — наведи на трек: остров перетекает в карточку плеера
 //  weather — клик по часам/погоде: прогноз
 //  toast   — всплывашка (Activity): громкость, яркость, тема, скриншот, запись…
@@ -101,7 +101,7 @@ Island {
     onHoveredChanged: if (!hovered && mode !== "compact") collapse.restart()
 
     // ── «подглядывание» при смене трека
-    Timer { id: peek; interval: 2600; onTriggered: if (!root.hovered && root.mode === "media") root.mode = "compact" }
+    Timer { id: peek; interval: Math.round(Config.islandPeekSec * 1000); onTriggered: if (!root.hovered && root.mode === "media") root.mode = "compact" }
     Connections {
         target: root.player
         enabled: Theme.mediaPeek
@@ -211,6 +211,7 @@ Island {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: Config.islandDate
                     text: clock.date.toLocaleDateString(I18n.locale, "ddd, d MMM")
                     size: 13
                     weight: 500
@@ -222,7 +223,7 @@ Island {
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
-                visible: Weather.ready
+                visible: Weather.ready && Config.islandWeather
                 TapHandler { onTapped: root.mode = root.mode === "weather" ? "compact" : "weather" }
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: Weather.icon(Weather.code, Weather.isDay); size: 20; fill: 1; color: Theme.tertiary }
                 Label { anchors.verticalCenter: parent.verticalCenter; text: Math.round(Weather.temp) + "°"; size: 14; weight: 650; elide: Text.ElideNone }
@@ -234,7 +235,7 @@ Island {
         Rectangle {
             id: taskPill
             anchors.verticalCenter: parent.verticalCenter
-            visible: Google.ready
+            visible: Google.ready && Config.islandCalendar
             readonly property var ev: Google.nowEvent
             readonly property bool wide: ev !== null
             readonly property bool late: Google.dueNow.some(t => t.due < Google.today)
@@ -282,14 +283,14 @@ Island {
         // трек
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.hasPlayer
+            visible: root.hasPlayer && Config.islandTrack
             width: 4; height: 4; radius: 2
             color: Qt.alpha(Theme.fg, 0.35)
         }
         Row {
             id: mediaChip
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.hasPlayer
+            visible: root.hasPlayer && Config.islandTrack
             spacing: 8
             HoverHandler { id: mediaHover; onHoveredChanged: if (hovered) openMedia.restart() }
             TapHandler { onTapped: root.mode = "media" }
@@ -434,7 +435,7 @@ Island {
         opacity: root.notif ? 1 : 0
         scale: root.notif ? 1 : 0.92
         visible: opacity > 0
-        Behavior on opacity { Anim { kind: "effects"; duration: root.notif ? 300 : 150 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.notif ? 300 : 150 } }
         Behavior on scale { Anim { kind: "spatial" } }
         HoverHandler { onHoveredChanged: Notifs.hovered = hovered }
         NotifCard {
@@ -453,7 +454,7 @@ Island {
         opacity: root.toast ? 1 : 0
         scale: root.toast ? 1 : 0.9
         visible: opacity > 0
-        Behavior on opacity { Anim { kind: "effects"; duration: root.toast ? 280 : 140 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.toast ? 280 : 140 } }
         Behavior on scale { Anim { kind: "spatial" } }
 
         // слева: превью (скриншот / запись) или иконка в тональном кружке
@@ -523,7 +524,7 @@ Island {
         active: root.mode === "media" || opacity > 0
         opacity: root.mode === "media" ? 1 : 0
         scale: root.mode === "media" ? 1 : 0.94
-        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "media" ? 320 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.mode === "media" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: MediaCard { player: root.player }
     }
@@ -532,7 +533,7 @@ Island {
         active: root.mode === "weather" || opacity > 0
         opacity: root.mode === "weather" ? 1 : 0
         scale: root.mode === "weather" ? 1 : 0.94
-        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "weather" ? 320 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.mode === "weather" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: WeatherCard { now: clock.date }
     }
@@ -543,7 +544,7 @@ Island {
         focus: root.mode === "clip"
         opacity: root.mode === "clip" ? 1 : 0
         scale: root.mode === "clip" ? 1 : 0.94
-        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "clip" ? 320 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.mode === "clip" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: ClipCard {}
     }
@@ -553,7 +554,7 @@ Island {
         active: root.mode === "tasks" || opacity > 0
         opacity: root.mode === "tasks" ? 1 : 0
         scale: root.mode === "tasks" ? 1 : 0.94
-        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "tasks" ? 320 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.mode === "tasks" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: TasksCard {}
     }
@@ -563,7 +564,7 @@ Island {
         active: root.mode === "calendar" || opacity > 0
         opacity: root.mode === "calendar" ? 1 : 0
         scale: root.mode === "calendar" ? 1 : 0.94
-        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "calendar" ? 320 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.mode === "calendar" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         sourceComponent: CalendarCard { now: clock.date; agenda: true }
     }

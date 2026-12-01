@@ -23,6 +23,7 @@ Row {
             Behavior on color { ColorAnimation { duration: 180 } }
             scale: om.pressed ? 0.96 : 1
             Behavior on scale { Anim { kind: "fast" } }
+            Ripple { id: ripple; anchors.fill: parent; radius: parent.radius; tint: o.on ? Theme.primaryFg : Theme.fg }
             Row {
                 anchors.centerIn: parent
                 spacing: 6
@@ -31,7 +32,8 @@ Row {
                 Label { anchors.verticalCenter: parent.verticalCenter; text: o.modelData.t; size: 13; weight: o.on ? 750 : 600
                         color: o.on ? Theme.primaryFg : Theme.fg; elide: Text.ElideNone }
             }
-            MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.picked(o.modelData.id) }
+            MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                         onPressed: m => ripple.burst(m.x, m.y); onClicked: c.picked(o.modelData.id) }
         }
     }
 }

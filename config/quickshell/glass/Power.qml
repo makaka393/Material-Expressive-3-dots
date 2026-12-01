@@ -198,7 +198,7 @@ Island {
         anchors { fill: parent; margins: 10; topMargin: 0 }
         opacity: root.open ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { Anim { kind: "effects"; duration: root.open ? 320 : 120 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: root.open ? 320 : 120 } }
 
         // заголовок (дата) + настройки
         Label {

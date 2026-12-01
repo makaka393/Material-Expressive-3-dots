@@ -41,7 +41,7 @@ PanelWindow {
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Top
-        Behavior on opacity { Anim { kind: "effects"; duration: win.open ? 220 : 140 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: win.open ? 220 : 140 } }
         Behavior on scale { Anim { kind: "spatial" } }
         Behavior on y { Anim { kind: "spatial" } }
         Behavior on height { Anim { kind: "fast" } }

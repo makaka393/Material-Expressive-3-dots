@@ -177,7 +177,7 @@ PanelWindow {
         height: Math.min(win.height - 120, body.implicitHeight + 104)
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.92
-        Behavior on opacity { Anim { kind: "effects"; duration: win.open ? 260 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: win.open ? 260 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         focus: true
         Keys.onPressed: win.open = false

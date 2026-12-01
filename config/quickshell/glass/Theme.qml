@@ -9,11 +9,12 @@ Singleton {
     id: root
 
     // ───────── настройки ─────────
-    readonly property string city: I18n.t("София", "Sofia")
-    readonly property real lat: 42.6977
-    readonly property real lon: 23.3219
-    readonly property int workspaceCount: 5
-    readonly property bool mediaPeek: true      // при смене трека остров на 2.5с раскрывается в плеер
+    // город погоды, число столов, раскрытие плеера при смене трека — из настроек («Бар и остров»)
+    readonly property string city: Config.city !== "" ? Config.city : I18n.t("София", "Sofia")
+    readonly property real lat: Config.lat
+    readonly property real lon: Config.lon
+    readonly property int workspaceCount: Math.max(3, Math.min(10, Config.workspaceCount))
+    readonly property bool mediaPeek: Config.islandPeek
     // оформление и прозрачность — из окна настроек (Config → ~/.config/glass/settings.json)
     readonly property bool m3: Config.style === "m3"
     readonly property real glassOpacity: Math.max(0.02, Config.glassOpacity)   // 0% — только блюр
@@ -23,7 +24,7 @@ Singleton {
     readonly property int barHeight: 40
     readonly property int outer: 8              // отступ от края экрана
     readonly property int gap: 8                // между островами
-    readonly property int radiusCard: 28        // M3 extra-large
+    readonly property int radiusCard: Math.max(12, Math.min(44, Config.cardRadius))   // M3 extra-large — 28
 
     // ───────── шрифты ─────────
     readonly property string font: "Google Sans Flex"
@@ -36,9 +37,18 @@ Singleton {
     TextMetrics { id: capM; font: fontM.font; text: "H" }
 
     // ───────── motion: токены M3 Expressive ─────────
-    readonly property var spatial: [0.38, 1.21, 0.22, 1.00, 1, 1]       // default spatial, 500ms
-    readonly property var spatialFast: [0.42, 1.67, 0.21, 0.90, 1, 1]   // fast spatial, 350ms
+    // упругость (Config.motionBounce): «спокойно» — без отскока, «обычно» — пружины M3, «пружинисто» — сильнее;
+    // «меньше движения» — без отскока и короче
+    readonly property string bounce: Config.reduceMotion ? "calm" : Config.motionBounce
+    readonly property var spatial: bounce === "calm" ? [0.2, 0.0, 0.0, 1.0, 1, 1]
+                                 : bounce === "bouncy" ? [0.32, 1.5, 0.25, 1.0, 1, 1]
+                                 : [0.38, 1.21, 0.22, 1.00, 1, 1]       // default spatial, 500ms
+    readonly property var spatialFast: bounce === "calm" ? [0.2, 0.0, 0.0, 1.0, 1, 1]
+                                     : bounce === "bouncy" ? [0.4, 2.1, 0.2, 0.9, 1, 1]
+                                     : [0.42, 1.67, 0.21, 0.90, 1, 1]   // fast spatial, 350ms
     readonly property var effects: [0.34, 0.80, 0.34, 1.00, 1, 1]       // default effects, 200ms
+    // во сколько раз длиннее анимации: 1 / скорость; «меньше движения» — 0.6
+    readonly property real motionScale: Config.reduceMotion ? 0.6 : 1 / Math.max(0.5, Math.min(2, Config.motionSpeed))
     readonly property var emphasized: [0.05, 0.70, 0.10, 1.00, 1, 1]
     readonly property int durSpatial: 500
     readonly property int durFast: 350

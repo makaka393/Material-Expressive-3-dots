@@ -40,7 +40,7 @@ PanelWindow {
         Behavior on height { Anim { kind: "spatial" } }
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.92
-        Behavior on opacity { Anim { kind: "effects"; duration: win.open ? 260 : 160 } }
+        Behavior on opacity { Anim { kind: "effects"; ms: win.open ? 260 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
         focus: true
         Keys.onEscapePressed: Config.settingsOpen = false

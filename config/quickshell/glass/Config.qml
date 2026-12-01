@@ -56,6 +56,27 @@ Singleton {
     property alias playerDim: cfg.playerDim               // затемнение фона 0…0.8
     property alias playerSpeed: cfg.playerSpeed           // скорость переливов и волн 0.2…3
     property alias playerBlur: cfg.playerBlur             // размытие обложки-фона 0…1
+    // движение (раздел «Движение и эффекты»): скорость всех анимаций, упругость пружин, меньше движения;
+    // окна и рабочие столы Hyprland — тем же темпом (Motion.qml), стиль их появления
+    property alias motionSpeed: cfg.motionSpeed           // 0.5 (медленнее) … 2 (быстрее)
+    property alias motionBounce: cfg.motionBounce         // "calm" | "normal" | "bouncy"
+    property alias reduceMotion: cfg.reduceMotion         // короче и без отскока
+    property alias winStyle: cfg.winStyle                 // появление окон: "popin" | "slide" | "fade"
+    property alias wsStyle: cfg.wsStyle                   // смена стола: "slide" | "slidevert" | "slidefade" | "fade"
+    property alias fxRipple: cfg.fxRipple                 // рябь M3 при нажатии
+    property alias fxStagger: cfg.fxStagger               // строки списков появляются каскадом
+    // бар и остров
+    property alias cardRadius: cfg.cardRadius             // скругление раскрытых карточек 16…40
+    property alias workspaceCount: cfg.workspaceCount     // рабочих столов в баре 3…10
+    property alias islandDate: cfg.islandDate             // в компакте: дата
+    property alias islandWeather: cfg.islandWeather       //             погода
+    property alias islandCalendar: cfg.islandCalendar     //             значок календаря и задач
+    property alias islandTrack: cfg.islandTrack           //             трек
+    property alias islandPeek: cfg.islandPeek             // при смене трека остров ненадолго раскрывается в плеер
+    property alias islandPeekSec: cfg.islandPeekSec       // на сколько секунд
+    property alias city: cfg.city                         // город погоды; пусто — София
+    property alias lat: cfg.lat
+    property alias lon: cfg.lon
     property int aodPing: 0                           // «Показать сейчас» из настроек
 
     property bool settingsOpen: false
@@ -115,6 +136,24 @@ Singleton {
             property real playerDim: 0.3
             property real playerSpeed: 1.0
             property real playerBlur: 1.0
+            property real motionSpeed: 1.0
+            property string motionBounce: "normal"
+            property bool reduceMotion: false
+            property string winStyle: "popin"
+            property string wsStyle: "slide"
+            property bool fxRipple: true
+            property bool fxStagger: true
+            property int cardRadius: 28
+            property int workspaceCount: 5
+            property bool islandDate: true
+            property bool islandWeather: true
+            property bool islandCalendar: true
+            property bool islandTrack: true
+            property bool islandPeek: true
+            property real islandPeekSec: 2.6
+            property string city: ""
+            property real lat: 42.6977
+            property real lon: 23.3219
         }
     }
 

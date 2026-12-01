@@ -16,7 +16,7 @@ Item {
     implicitHeight: 22
 
     property real amp: playing ? 3.4 : 0
-    Behavior on amp { Anim { kind: "effects"; duration: 450 } }
+    Behavior on amp { Anim { kind: "effects"; ms: 450 } }
 
     property real shown: Math.max(0, Math.min(1, value))
     Behavior on shown { enabled: !drag.pressed; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }

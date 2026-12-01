@@ -93,6 +93,14 @@ Singleton {
         return "—";
     }
 
+    // сменили город в настройках — сразу новая погода
+    Connections {
+        target: Config
+        function onLatChanged() { cityChange.restart(); }
+        function onLonChanged() { cityChange.restart(); }
+    }
+    Timer { id: cityChange; interval: 300; onTriggered: root.refresh() }
+
     Timer {
         interval: 15 * 60 * 1000
         running: true

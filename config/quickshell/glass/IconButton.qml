@@ -20,6 +20,7 @@ Item {
         color: !mouse.containsMouse ? root.bg : root.bg.a > 0 ? Qt.lighter(root.bg, 1.15) : Theme.glassChip
         Behavior on radius { Anim { kind: "fast" } }
         Behavior on color { ColorAnimation { duration: 180 } }
+        Ripple { id: ripple; anchors.fill: parent; radius: parent.radius; tint: root.color }
     }
 
     Icon {
@@ -37,6 +38,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onPressed: m => ripple.burst(m.x, m.y)
         onClicked: root.clicked()
     }
 }
