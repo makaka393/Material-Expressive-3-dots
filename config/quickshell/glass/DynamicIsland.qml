@@ -9,6 +9,9 @@ import Quickshell.Widgets
 //  toast   — всплывашка (Activity): громкость, яркость, тема, скриншот, запись…
 //  идёт запись экрана — в компактном виде слева красная точка с таймером (клик — стоп)
 //  assistant — голосовой ассистент (Super+A): слушаю → распознаю → думаю → отвечаю
+//  tasks   — задачи Google Tasks (Google, TasksCard): в компактном виде значок календаря (началось событие —
+//            на 2 минуты раскрывается в его название), клик — карточка;
+//            в календаре (клик по дате) — точки событий и задач, клик по дню — его план и «задача на этот день»
 //  clip    — буфер обмена с памятью и полка файлов (Clip, ClipCard): Super+C или брось файл на остров;
 //            пока на полке что-то лежит — в компактном виде чип с числом файлов
 Island {
@@ -51,11 +54,13 @@ Island {
     targetWidth: lens ? Math.max(compact.implicitWidth + 30, 470) : notif ? 460 : toast ? (toastImage ? 400 : 360)
                : mode === "media" ? Math.max(500, compact.implicitWidth + 30)
                : mode === "weather" ? Math.max(520, compact.implicitWidth + 30)
-               : mode === "calendar" ? Math.max(340, compact.implicitWidth + 30)
+               : mode === "calendar" ? Math.max(380, compact.implicitWidth + 30)
+               : mode === "tasks" ? Math.max(440, compact.implicitWidth + 30)
                : mode === "clip" ? Math.max(580, compact.implicitWidth + 30) : compact.implicitWidth + 30
     targetHeight: lens && plain ? Theme.barHeight + Math.max(84, plainCard.implicitHeight + 34)
                 : lens ? Theme.barHeight + Math.max(120, lyrics.implicitHeight + (lyrics.answering ? 76 : 50)) : notif ? Math.max(72, notifCard.implicitHeight + 28) : toast ? (toastImage ? 84 : 64)
-                : mode === "media" ? 226 : mode === "weather" ? 196 : mode === "calendar" ? 328
+                : mode === "media" ? (mediaLoader.item ? mediaLoader.item.implicitHeight : 226) : mode === "weather" ? 196 : mode === "calendar" ? (calLoader.item ? calLoader.item.implicitHeight : 328)
+                : mode === "tasks" ? (tasksLoader.item ? tasksLoader.item.implicitHeight : 300)
                 : mode === "clip" ? (clipLoader.item ? clipLoader.item.implicitHeight : 220) : Theme.barHeight
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
@@ -63,7 +68,10 @@ Island {
     // ── буфер и полка: открыты на этом мониторе — остров раскрыт в карточку; свернулся — закрыты
     readonly property bool clipHere: Clip.open && screenName !== "" && Clip.screen === screenName
     onClipHereChanged: { if (clipHere) mode = "clip"; else if (mode === "clip") mode = "compact"; }
-    onModeChanged: if (mode !== "clip" && clipHere) Clip.close()
+    onModeChanged: {
+        if (mode !== "clip" && clipHere) Clip.close();
+        if (mode !== "tasks" && mode !== "calendar") Google.typing = false;
+    }
     // позвали Астру — карточка уступает ей остров
     Connections {
         target: Assistant
@@ -86,7 +94,9 @@ Island {
     Timer { id: afterDrop; interval: 2200; onTriggered: if (!root.hovered && root.mode === "clip") root.mode = "compact" }
 
     // ── сворачивание с задержкой, чтобы не дёргалось
-    Timer { id: collapse; interval: 380; onTriggered: if (!root.hovered && !Clip.dragging) root.mode = "compact" }
+    // пишешь задачу — не сворачивать, пока поле в фокусе (Esc или Enter в пустом поле отпускают)
+    Timer { id: collapse; interval: 380; onTriggered: if (!root.hovered && !Clip.dragging && !Google.typing) root.mode = "compact" }
+    Connections { target: Google; function onTypingChanged() { if (!Google.typing && !root.hovered && root.mode !== "compact") collapse.restart(); } }
     Timer { id: openMedia; interval: 140; onTriggered: if (mediaHover.hovered && root.hasPlayer) root.mode = "media" }
     onHoveredChanged: if (!hovered && mode !== "compact") collapse.restart()
 
@@ -217,6 +227,56 @@ Island {
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: Weather.icon(Weather.code, Weather.isDay); size: 20; fill: 1; color: Theme.tertiary }
                 Label { anchors.verticalCenter: parent.verticalCenter; text: Math.round(Weather.temp) + "°"; size: 14; weight: 650; elide: Text.ElideNone }
             }
+        }
+
+        // календарь и задачи: по умолчанию просто значок календаря (есть просроченные — красная точка);
+        // в минуту начала события раскрывается в его название и время, через 2 минуты сворачивается. Клик — задачи
+        Rectangle {
+            id: taskPill
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Google.ready
+            readonly property var ev: Google.nowEvent
+            readonly property bool wide: ev !== null
+            readonly property bool late: Google.dueNow.some(t => t.due < Google.today)
+            readonly property color ink: Theme.primaryText
+            width: wide ? taskRow.implicitWidth + 20 : 26
+            height: 26; radius: 13
+            clip: true
+            color: taskMouse.containsMouse ? Qt.alpha(ink, 0.24) : Qt.alpha(ink, wide ? 0.16 : 0)
+            Behavior on width { Anim { kind: "fast" } }
+            Behavior on color { ColorAnimation { duration: 160 } }
+            Row {
+                id: taskRow
+                x: taskPill.wide ? 10 : (26 - 18) / 2
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+                Behavior on x { Anim { kind: "fast" } }
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "calendar_month"; size: 18; fill: taskPill.wide ? 1 : 0; color: taskPill.ink
+                    Rectangle {
+                        visible: taskPill.late && !taskPill.wide
+                        anchors { right: parent.right; top: parent.top; margins: -1 }
+                        width: 6; height: 6; radius: 3; color: Theme.error
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: taskPill.wide ? 1 : 0
+                    Behavior on opacity { Anim { kind: "effects" } }
+                    width: Math.min(implicitWidth, 220)
+                    text: taskPill.ev ? taskPill.ev.title : ""
+                    size: 13; weight: 600; color: taskPill.ink
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: taskPill.wide ? 1 : 0
+                    text: taskPill.ev ? taskPill.ev.start.slice(11, 16) : ""
+                    size: 12; weight: 700; color: Theme.fgVariant; elide: Text.ElideNone
+                }
+            }
+            MouseArea { id: taskMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: root.mode = root.mode === "tasks" ? "compact" : "tasks" }
         }
 
         // трек
@@ -458,6 +518,7 @@ Island {
 
     // ───────────── expanded ─────────────
     Loader {
+        id: mediaLoader
         anchors.fill: parent
         active: root.mode === "media" || opacity > 0
         opacity: root.mode === "media" ? 1 : 0
@@ -487,13 +548,24 @@ Island {
         sourceComponent: ClipCard {}
     }
     Loader {
+        id: tasksLoader
+        anchors.fill: parent
+        active: root.mode === "tasks" || opacity > 0
+        opacity: root.mode === "tasks" ? 1 : 0
+        scale: root.mode === "tasks" ? 1 : 0.94
+        Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "tasks" ? 320 : 160 } }
+        Behavior on scale { Anim { kind: "spatial" } }
+        sourceComponent: TasksCard {}
+    }
+    Loader {
+        id: calLoader
         anchors.fill: parent
         active: root.mode === "calendar" || opacity > 0
         opacity: root.mode === "calendar" ? 1 : 0
         scale: root.mode === "calendar" ? 1 : 0.94
         Behavior on opacity { Anim { kind: "effects"; duration: root.mode === "calendar" ? 320 : 160 } }
         Behavior on scale { Anim { kind: "spatial" } }
-        sourceComponent: CalendarCard { now: clock.date }
+        sourceComponent: CalendarCard { now: clock.date; agenda: true }
     }
 
     // ───────────── бросили файл или текст на остров ─────────────

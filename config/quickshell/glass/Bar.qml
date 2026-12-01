@@ -17,9 +17,10 @@ PanelWindow {
 
     WlrLayershell.namespace: "quickshell-bar"
     WlrLayershell.layer: WlrLayer.Top
-    // клавиатура бару нужна, пока вводишь пароль от Wi-Fi в шторке и пока буфер открыт с клавиатуры (Super+C)
+    // клавиатура бару нужна, пока вводишь пароль от Wi-Fi в шторке, пишешь задачу в острове
+    // и пока буфер открыт с клавиатуры (Super+C)
     WlrLayershell.keyboardFocus: Clip.open && Clip.keys && bar.screen && Clip.screen === bar.screen.name ? WlrKeyboardFocus.Exclusive
-                               : Net.typing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+                               : Net.typing || Google.typing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
         Region { item: content.leftGroup }
