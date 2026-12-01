@@ -504,7 +504,15 @@ class LocalBrain:
         честно, а не придумает."""
         extra, image = "", None
         kind = look.asks(text)
-        if kind:
+        if kind == "file":                       # уже сделанный скриншот (или картинка из буфера)
+            got = await look.screenshot()
+            if got:
+                image, label = got
+                extra += f"\n[К вопросу приложен {label}.]"
+            else:
+                kind = "screen"                  # скриншотов нет — смотрим на экран как есть
+                extra += "\n[Скриншотов нет — приложен снимок экрана сейчас.]"
+        if kind in ("window", "screen"):
             try:
                 image = await look.shot(kind)
             except Exception as e:
@@ -512,7 +520,12 @@ class LocalBrain:
                 extra += "\n[Снимок экрана не получился — скажи, что не видишь экран.]"
         if look.clip_asks(text):
             clip = await look.clipboard()
-            extra += f"\n[Буфер обмена: «{clip}»]" if clip else "\n[Буфер обмена пуст.]"
+            pic = None if clip or image else await look.clipboard_image()
+            if pic:
+                image = pic
+                extra += "\n[В буфере обмена картинка — она приложена.]"
+            else:
+                extra += f"\n[Буфер обмена: «{clip}»]" if clip else "\n[Буфер обмена пуст.]"
         if activity.asks(text):
             a, b = activity.when(text)
             s = activity.summary(activity.store.rows(a.timestamp(), b.timestamp(), live=True))
@@ -679,6 +692,10 @@ class LocalBrain:
             url = self.server.url + "/v1/chat/completions"
         if tool_choice:
             body["tool_choice"] = tool_choice
+        if remote and tool_choice == "none":
+            # Gemini «none» не всегда слушает: к вопросу «что на скриншоте» со снимком вызвал инструмент «screen»
+            # (выделить область для Lens) — ответ словами, значит, инструментов в запросе нет вовсе
+            del body["tools"], body["tool_choice"]
         parts, calls, last = [], {}, None
         # облако подвисло (раз было 60 с) — через 30 с своя модель; своей на холодную нужно дольше
         async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0 if remote else 120.0, connect=5.0)) as http:

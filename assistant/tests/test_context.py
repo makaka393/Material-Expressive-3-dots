@@ -1,6 +1,7 @@
 """Контекст для локальной модели (2026-10-26): экран, буфер обмена, история окон; музыка «только своё»; утренняя сводка;
 чистка журнала и логов."""
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -122,6 +123,43 @@ class LookTest(unittest.IsolatedAsyncioTestCase):
             data = await look.shot("window")
         self.assertEqual(data, b"\x89PNG fake")
         self.assertTrue(made and not made[0].exists())          # скрин удалён сразу после чтения
+
+    def test_screenshot_asks(self):
+        # про уже сделанный скриншот — файл, а не новый снимок экрана
+        for q in ("посмотри скриншот", "что на скрине?", "что на последнем скриншоте", "прочитай текст со скрина",
+                  "глянь на скрин", "переведи что на скриншоте", "что на снимке экрана"):
+            self.assertEqual(look.asks(q), "file", q)
+        for q in ("сделай скриншот", "заскринь экран", "удали скриншоты", "открой папку со скриншотами"):
+            self.assertIsNone(look.asks(q), q)
+
+    async def test_latest_screenshot(self):
+        d = tmp()
+        old, new = d / "2026-12-01_10-00-00.png", d / "2026-12-01_19-04-44.png"
+        old.write_bytes(b"\x89PNG old")
+        new.write_bytes(b"\x89PNG new")
+        t = time.time()
+        os.utime(old, (t - 600, t - 600))
+        (d / "notes.txt").write_text("не картинка")
+        with patch.object(look, "SHOTS", d):
+            data, label = await look.screenshot()
+        self.assertEqual(data, b"\x89PNG new")
+        self.assertIn("скриншот", label)
+
+    async def test_screenshot_falls_back_to_clipboard_image(self):
+        with patch.object(look, "SHOTS", tmp()), patch.object(look, "clipboard_image", AsyncMock(return_value=b"IMG")):
+            data, label = await look.screenshot()
+        self.assertEqual(data, b"IMG")
+        self.assertIn("буфер", label)
+
+    async def test_clipboard_image(self):
+        async def fake_exec(*argv, **kw):
+            return argv
+        types = AsyncMock(return_value="text/html\nimage/png")
+        with patch("glass_assistant.tools.base.sh", types), \
+                patch.object(look, "_bytes", AsyncMock(return_value=b"\x89PNG clip")):
+            self.assertEqual(await look.clipboard_image(), b"\x89PNG clip")
+        with patch("glass_assistant.tools.base.sh", AsyncMock(return_value="text/plain")):
+            self.assertIsNone(await look.clipboard_image())
 
     async def test_clipboard_trimmed(self):
         with patch("glass_assistant.tools.base.sh", AsyncMock(return_value="x" * 9000)):

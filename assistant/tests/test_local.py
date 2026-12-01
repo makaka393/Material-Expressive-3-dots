@@ -367,6 +367,23 @@ class ContextTest(BrainTest):
         self.assertIsInstance(hist, str)                               # в истории картинки нет
         self.assertIn("снимок экрана", hist)
 
+    async def test_screenshot_file_goes_as_image_with_label(self):
+        self.llama.replies = [[text("На скриншоте настройки плеера.")]]
+        with patch("glass_assistant.local.look.screenshot", AsyncMock(return_value=(b"PNGDATA", "последний скриншот, 19:04"))):
+            await self.ask("что на скрине?")
+        parts = self.llama.bodies[0]["messages"][-1]["content"]
+        self.assertIn("[К вопросу приложен последний скриншот, 19:04.]", parts[0]["text"])
+        self.assertEqual(parts[1]["image_url"]["url"], "data:image/png;base64,UE5HREFUQQ==")
+
+    async def test_clipboard_image_goes_as_image(self):
+        self.llama.replies = [[text("Это мем с котом.")]]
+        with patch("glass_assistant.local.look.clipboard", AsyncMock(return_value="")), \
+                patch("glass_assistant.local.look.clipboard_image", AsyncMock(return_value=b"PNGDATA")):
+            await self.ask("что я скопировал?")
+        parts = self.llama.bodies[0]["messages"][-1]["content"]
+        self.assertIn("[В буфере обмена картинка — она приложена.]", parts[0]["text"])
+        self.assertEqual(parts[1]["image_url"]["url"], "data:image/png;base64,UE5HREFUQQ==")
+
     async def test_clipboard_text_in_question(self):
         self.llama.replies = [[text("Hello — это «привет».")]]
         with patch("glass_assistant.local.look.clipboard", AsyncMock(return_value="Hello")):

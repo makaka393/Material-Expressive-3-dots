@@ -3,11 +3,20 @@
 файл удаляется сразу после чтения. Никуда не уходит: Gemma на этом компьютере (проектор картинок —
 на процессоре, ~8 с: на видеокарте ему не хватило памяти рядом с моделью и Whisper).
 
-Буфер: «переведи / объясни, что я скопировал», «что у меня в буфере» — текст из wl-paste."""
+Скриншот: «посмотри скриншот», «что на скрине», «прочитай со скрина» — уже сделанный снимок, а не новый:
+последний файл из ~/Pictures/Screenshots (туда пишет screenshot.sh), нет его — картинка из буфера обмена.
+Большие снимки уменьшаются до 1920 px по длинной стороне.
+
+Буфер: «переведи / объясни, что я скопировал», «что у меня в буфере» — текст из wl-paste, а если там
+картинка — она сама."""
+import asyncio
+import io
 import itertools
 import json
 import os
 import re
+import time
+from pathlib import Path
 
 from . import config
 from .tools import base
@@ -22,19 +31,29 @@ SCREEN = re.compile(
     r"\bглянь\b|\bпосмотри\b(?! (погод|врем|в интернет|в гугл|в сети|курс|расписан|в браузер))|"
     r"\bв окне\b|что я вижу|\bвидишь\b")
 WHOLE = re.compile(r"экран|монитор")
+# уже сделанный скриншот: «скрин», «скриншот», «снимок экрана» — без «сделай / заскринь» (это команда)
+SHOT = re.compile(r"\bскрин\w*|скриншот\w*|снимк\w* экрана|снимок экрана")
+SHOTS = Path.home() / "Pictures" / "Screenshots"
+SHOT_MAX = 1920
 # просьба что-то сделать с экраном — не «посмотри»: «убери фильтр с экрана» делала снимок и запрещала
 # инструменты (eval 2026-11-16); «посмотри», «прочитай», «переведи» в этот список не входят
 COMMAND = re.compile(r"^(\w+,? ){0,2}(убери|убрать|выключи|включи|вруби|выруби|сделай|поставь|верни|смени|поменяй|"
-                     r"убавь|прибавь|отключи|выкрути|запиши|заскринь|сфоткай|сними|заблокируй|сверни|разверни)\b")
+                     r"убавь|прибавь|отключи|выкрути|запиши|заскринь|сфоткай|сними|заблокируй|сверни|разверни|удали|открой|"
+                     r"отправь|скинь)\b")
 CLIP = re.compile(r"скопировал\w*|скопированн\w*|в буфере|буфер\w* обмен\w*|из буфера")
 CLIP_MAX = 3000
 _n = itertools.count()
 
 
 def asks(text: str) -> str | None:
-    """Нужно ли посмотреть: "window" — окно в фокусе (читать текст), "screen" — весь монитор, None — нет."""
+    """Нужно ли посмотреть: "file" — уже сделанный скриншот, "window" — окно в фокусе (читать текст),
+    "screen" — весь монитор, None — нет."""
     t = text.lower()
-    if not SCREEN.search(t) or COMMAND.match(t):
+    if COMMAND.match(t):
+        return None
+    if SHOT.search(t):
+        return "file"
+    if not SCREEN.search(t):
         return None
     return "screen" if WHOLE.search(t) else "window"
 
@@ -73,6 +92,59 @@ async def shot(kind: str = "window") -> bytes:
         return path.read_bytes()
     finally:
         path.unlink(missing_ok=True)
+
+
+def _fit(data: bytes) -> bytes:
+    """Снимок больше SHOT_MAX по длинной стороне — уменьшить (PNG); не картинка или нет Pillow — как есть."""
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        if max(im.size) <= SHOT_MAX:
+            return data
+        im.thumbnail((SHOT_MAX, SHOT_MAX))
+        out = io.BytesIO()
+        im.save(out, "PNG")
+        return out.getvalue()
+    except Exception:
+        return data
+
+
+async def screenshot() -> tuple[bytes, str] | None:
+    """Последний скриншот из SHOTS → (байты, подпись для модели); нет — картинка из буфера; нет и её — None."""
+    try:
+        files = [f for f in SHOTS.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
+    except OSError:
+        files = []
+    if files:
+        f = max(files, key=lambda f: f.stat().st_mtime)
+        when = time.strftime("%H:%M", time.localtime(f.stat().st_mtime))
+        return _fit(f.read_bytes()), f"последний скриншот, {when}"
+    img = await clipboard_image()
+    if img:
+        return _fit(img), "картинка из буфера обмена (скриншотов в папке нет)"
+    return None
+
+
+async def _bytes(*argv: str) -> bytes:
+    proc = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                env=base.session_env())
+    out, _ = await asyncio.wait_for(proc.communicate(), 5)
+    return out if proc.returncode == 0 else b""
+
+
+async def clipboard_image() -> bytes | None:
+    """Картинка в буфере обмена (PNG или JPEG) — байты, иначе None."""
+    try:
+        types = (await base.sh("wl-paste", "--list-types", timeout=2)).split()
+    except RuntimeError:
+        return None
+    kind = next((t for t in ("image/png", "image/jpeg", "image/webp") if t in types), None)
+    if not kind:
+        return None
+    try:
+        return await _bytes("wl-paste", "--no-newline", "--type", kind) or None
+    except (OSError, asyncio.TimeoutError):
+        return None
 
 
 async def clipboard() -> str:
