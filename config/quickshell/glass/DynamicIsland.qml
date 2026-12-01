@@ -322,6 +322,7 @@ Island {
             }
             Equalizer {
                 anchors.verticalCenter: parent.verticalCenter
+                art: Players.art(root.player)
                 playing: root.player?.isPlaying ?? false
             }
         }

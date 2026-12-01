@@ -47,6 +47,7 @@ ClippingRectangle {
         asynchronous: true
     }
     ShaderEffect {
+        id: fx
         anchors.fill: parent
         visible: root.kind === "flow" || root.kind === "wave"
         fragmentShader: "shaders/playerbg.frag.qsb"
@@ -61,7 +62,7 @@ ClippingRectangle {
         // время идёт, пока играет; на паузе фон замирает, а не прыгает в начало
         FrameAnimation {
             running: root.visible && root.playing && (root.kind === "flow" || root.kind === "wave")
-            onTriggered: parent.clock += frameTime
+            onTriggered: fx.clock += frameTime
         }
     }
 }

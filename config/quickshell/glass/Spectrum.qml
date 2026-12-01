@@ -2,10 +2,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Pipewire
 
 // Спектр звука с выхода (cava): полосы 0…1 — чтобы эквалайзеры двигались под настоящую музыку.
 // cava работает, только пока спектр кто-то показывает (users > 0). Нет cava или звук не
 // ловится — live остаётся false, и виджеты играют свою обычную анимацию.
+// Слушает монитор выхода по умолчанию; сменился выход (наушники ↔ колонки) — cava перезапускается на новый,
+// иначе она так и слушала прежний и полоски стояли.
 Singleton {
     id: root
 
@@ -15,6 +18,10 @@ Singleton {
     property bool live: false            // идут ненулевые данные
 
     readonly property string conf: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glass-cava.conf"
+    PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
+    readonly property string sink: Pipewire.defaultAudioSink?.name ?? ""
+    onSinkChanged: if (proc.running) { proc.running = false; restart.restart(); }
+    Timer { id: restart; interval: 300; onTriggered: proc.running = Qt.binding(() => root.users > 0) }
 
     // средний уровень полос from…to (включительно)
     function level(from, to) {
@@ -28,8 +35,9 @@ Singleton {
         id: proc
         running: root.users > 0
         command: ["sh", "-c", 'command -v cava >/dev/null || exit 0; '
-            + 'printf "[general]\\nbars = %s\\nframerate = 30\\n[output]\\nmethod = raw\\nraw_target = /dev/stdout\\ndata_format = ascii\\nascii_max_range = 100\\n[smoothing]\\nnoise_reduction = 35\\n" "$1" > "$0"; '
-            + 'exec cava -p "$0"', root.conf, String(root.bars)]
+            + 'src=auto; [ -n "$2" ] && src="$2.monitor"; '
+            + 'printf "[general]\\nbars = %s\\nframerate = 30\\n[input]\\nmethod = pulse\\nsource = %s\\n[output]\\nmethod = raw\\nraw_target = /dev/stdout\\ndata_format = ascii\\nascii_max_range = 100\\n[smoothing]\\nnoise_reduction = 35\\n" "$1" "$src" > "$0"; '
+            + 'exec cava -p "$0"', root.conf, String(root.bars), root.sink]
         stdout: SplitParser {
             onRead: line => {
                 const p = line.split(";");

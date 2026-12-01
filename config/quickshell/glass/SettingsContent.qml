@@ -1351,6 +1351,50 @@ Item {
                     onMoved: v => Config.playerSpeed = v
                 }
 
+                // ── значок «играет» у трека в компакте острова: карточки с живым значком
+                Label { topPadding: 8; text: I18n.t("Значок у трека в острове", "Icon next to the track"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                Row {
+                    id: eqRow
+                    width: parent.width
+                    spacing: 6
+                    Repeater {
+                        model: [{ id: "bars", t: I18n.t("Полоски", "Bars") }, { id: "bars5", t: I18n.t("Пять", "Five") },
+                                { id: "mirror", t: I18n.t("Зеркало", "Mirror") }, { id: "dots", t: I18n.t("Точки", "Dots") },
+                                { id: "wave", t: I18n.t("Волна", "Wave") }, { id: "pulse", t: I18n.t("Пульс", "Pulse") }]
+                        Rectangle {
+                            id: eqc
+                            required property var modelData
+                            readonly property bool on: Config.eqStyle === modelData.id
+                            width: (eqRow.width - eqRow.spacing * 5) / 6; height: 78
+                            radius: eqMouse.pressed ? 12 : on ? 22 : 16
+                            color: on ? Theme.secondaryContainer : eqMouse.containsMouse ? Qt.alpha(Theme.fg, 0.12) : Theme.glassChip
+                            border.width: on ? 2 : 0; border.color: Theme.primary
+                            Behavior on radius { Anim { kind: "fast" } }
+                            Behavior on color { ColorAnimation { duration: 160 } }
+                            Equalizer {
+                                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 18 }
+                                scale: 1.5
+                                style: eqc.modelData.id
+                                art: Players.art(Players.active)
+                                playing: Players.active?.isPlaying ?? false
+                            }
+                            Label {
+                                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
+                                text: eqc.modelData.t; size: 12; weight: eqc.on ? 750 : 600
+                                color: eqc.on ? Theme.secondaryContainerFg : Theme.fg; elide: Text.ElideNone
+                            }
+                            MouseArea { id: eqMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Config.eqStyle = eqc.modelData.id }
+                        }
+                    }
+                }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "theme", t: I18n.t("Цвет темы", "Theme color") }, { id: "text", t: I18n.t("Как текст", "Like text") },
+                              { id: "cover", t: I18n.t("Цвет обложки", "Cover color") }]
+                    current: Config.eqTint
+                    onPicked: v => Config.eqTint = v
+                }
+
                 // ── что показывать
                 Label { topPadding: 8; text: I18n.t("Показывать", "Show"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
                 Repeater {
