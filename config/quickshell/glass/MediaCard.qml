@@ -1,13 +1,19 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 
-// Раскрытый плеер в острове — как Dynamic Island iOS 26: обложка, название и исполнитель, значок
-// приложения; тонкая светящаяся полоса прогресса со временем по краям; ниже — перемешать, назад,
-// круглая стеклянная кнопка play, вперёд и выход звука (как AirPlay). Фон — сама поверхность острова:
-// блюр темы, сверху плотнее, книзу — прозрачность из настроек (GlassSurface.depth).
+// Раскрытый плеер в острове. Каждая часть настраивается отдельно (раздел «Плеер» в настройках, Config.player*),
+// готовых видов нет:
+//   обложка  — большая слева / маленькая сверху / нет; скругление от квадрата до круга; значок приложения;
+//   кнопки   — снизу по центру (перемешать · назад · play · вперёд · выход звука) или большая play справа
+//              от названия, а снизу назад · линия · вперёд; форма play — круг, скруглённый квадрат или
+//              «меняется» (играет — квадрат, пауза — круг); заливка — стекло, акцент или тональная;
+//   линия    — PlayerProgress: стиль, толщина, время по краям;
+//   акцент   — цвет линии и кнопок: как текст, цвет темы или цвет обложки (ColorQuantizer);
+//   фон      — PlayerBg: поверхность острова, размытая обложка, переливы или волны её цветов.
+// Без своего фона под плеером поверхность острова: блюр темы, сверху плотнее (GlassSurface.depth);
+// на цветном фоне текст белый.
 Item {
     id: root
     property var player: null
@@ -15,6 +21,45 @@ Item {
     readonly property real pos: player?.position ?? 0
     readonly property bool playing: player?.isPlaying ?? false
     readonly property string art: Players.art(player)
+
+    // настройки — из Config; превью может подставить свои
+    property string cover: Config.playerCover
+    property real coverRound: Config.playerCoverRound
+    property bool appBadge: Config.playerAppIcon
+    property string buttons: Config.playerButtons
+    property string playShape: Config.playerPlayShape
+    property string playFill: Config.playerPlayFill
+    property bool shuffleBtn: Config.playerShuffle
+    property bool outputBtn: Config.playerOutput
+    property string progressKind: Config.playerProgress
+    property real thick: Config.playerThick
+    property bool times: Config.playerTimes
+    property string tint: Config.playerTint
+    property string bgKind: Config.playerBg
+
+    readonly property bool side: buttons === "side"
+    readonly property color ink: bg.on ? "white" : Theme.fg
+    readonly property color inkDim: bg.on ? Qt.rgba(1, 1, 1, 0.72) : Theme.fgVariant
+    readonly property color under: bg.on ? "#202020" : Theme.surface
+    // цвет обложки: самый насыщенный из её четырёх основных, доведённый до читаемого
+    ColorQuantizer { id: cq; source: root.tint === "cover" ? root.art : ""; depth: 2; rescaleSize: 64 }
+    readonly property color coverColor: {
+        let best = null;
+        for (const c of cq.colors) if (!best || c.hslSaturation * (1 - Math.abs(c.hslLightness - 0.55)) > best.hslSaturation * (1 - Math.abs(best.hslLightness - 0.55))) best = c;
+        return best ? Theme.legible(best, under, 3) : Theme.primaryText;
+    }
+    readonly property color accent: tint === "theme" ? Theme.legible(Theme.primary, under, 3)
+                                  : tint === "cover" ? coverColor : ink
+    readonly property color fillColor: playFill === "accent" ? accent : playFill === "tonal" ? Theme.primaryContainer
+                                     : Qt.alpha(ink, 0.13)
+    readonly property color fillInk: playFill === "accent" ? (Theme.lum(accent) > 0.4 ? "black" : "white")
+                                   : playFill === "tonal" ? Theme.primaryContainerFg : ink
+    function seekTo(f) { if (root.player?.canSeek && root.len > 0) root.player.position = f * root.len; }
+
+    readonly property int playSize: side ? 64 : 60
+    readonly property real headH: Math.max(cover === "big" ? 72 : 0, side ? playSize : 0, 50)
+    readonly property real footH: side ? 40 + (times ? 14 : 0) : 20 + 10 + 60
+    implicitHeight: 18 + (cover === "small" ? 30 + 10 : 0) + headH + 16 + footH + 14
 
     Timer {
         interval: 250
@@ -54,213 +99,201 @@ Item {
             "_", to.name]);
     }
 
+    PlayerBg {
+        id: bg
+        anchors.fill: parent
+        radius: Theme.radiusCard
+        kind: root.bgKind
+        art: root.art
+        playing: root.playing
+    }
+
     Item {
-        anchors { fill: parent; leftMargin: 22; rightMargin: 22; topMargin: 20; bottomMargin: 14 }
+        id: body
+        anchors { fill: parent; leftMargin: 22; rightMargin: 20; topMargin: 18; bottomMargin: 14 }
 
-        // ── обложка
-        ClippingRectangle {
-            id: cover
-            width: 72; height: 72
-            radius: 16
-            color: Theme.surfaceHigh
-            Image {
-                anchors.fill: parent
-                source: root.art
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                sourceSize.width: 144
-                sourceSize.height: 144
-            }
-            Icon {
-                anchors.centerIn: parent
-                visible: root.art === ""
-                name: "music_note"
-                size: 32
-                color: Theme.fgVariant
-            }
+        // маленькая обложка — строкой сверху, рядом значок приложения
+        Row {
+            id: topRow
+            visible: root.cover === "small"
+            height: visible ? 30 : 0
+            spacing: 10
+            PlayerCover { side: 30; art: root.art; round: root.coverRound }
+            PlayerAppBadge { icon: root.appIcon; anchors.verticalCenter: parent.verticalCenter; side: 22; visible: root.appBadge }
         }
 
-        // ── значок приложения
-        Rectangle {
-            id: badge
-            anchors { right: parent.right; top: cover.top }
-            width: 32; height: 32; radius: 10
-            color: appImg.status === Image.Ready ? "transparent" : Theme.primaryContainer
-            Image {
-                id: appImg
-                anchors.fill: parent
-                source: root.appIcon
-                sourceSize.width: 64
-                sourceSize.height: 64
-                asynchronous: true
-                visible: status === Image.Ready
-            }
-            Icon {
-                anchors.centerIn: parent
-                visible: appImg.status !== Image.Ready
-                name: "music_note"; size: 18; fill: 1
-                color: Theme.primaryContainerFg
-            }
-        }
-
-        // ── название и исполнитель
-        Column {
-            anchors { left: cover.right; leftMargin: 16; right: badge.left; rightMargin: 12; verticalCenter: cover.verticalCenter }
-            spacing: 2
-            Label {
-                width: parent.width
-                text: root.player?.trackTitle || I18n.t("Ничего не играет", "Nothing playing")
-                size: 23
-                weight: 700
-                maximumLineCount: 1
-            }
-            Label {
-                width: parent.width
-                text: root.player?.trackArtist ?? ""
-                size: 16
-                weight: 450
-                color: Theme.fgVariant
-            }
-        }
-
-        // ── прогресс: время — тонкая светящаяся полоса — длительность
+        // ── шапка: [большая обложка] название · исполнитель [play справа | значок приложения]
         Item {
-            id: progress
-            anchors { left: parent.left; right: parent.right; top: cover.bottom; topMargin: 16 }
-            height: 20
+            id: head
+            anchors { left: parent.left; right: parent.right; top: topRow.bottom; topMargin: root.cover === "small" ? 10 : 0 }
+            height: root.headH
 
-            Label {
-                id: curTime
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                text: Players.fmt(root.pos)
-                size: 12; weight: 600
-                color: Theme.fgVariant
-                elide: Text.ElideNone
+            PlayerCover {
+                id: bigCover
+                art: root.art
+                round: root.coverRound
+                visible: root.cover === "big"
+                side: 72
+                anchors.verticalCenter: parent.verticalCenter
+                // кнопки справа — значок приложения в углу обложки
+                PlayerAppBadge {
+                    icon: root.appIcon
+                    visible: root.appBadge && root.side
+                    side: 22
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                }
             }
-            Label {
-                id: totalTime
+            PlayerAppBadge {
+                id: headBadge
+                icon: root.appIcon
+                visible: root.appBadge && !root.side && root.cover !== "small"
+                side: 30
+                anchors { right: parent.right; top: parent.top }
+            }
+            PlayerPlayButton {
+                id: sidePlay
+                card: root
+                visible: root.side
+                side: root.playSize
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                text: Players.fmt(root.len)
-                size: 12; weight: 600
-                color: Theme.fgVariant
-                elide: Text.ElideNone
+            }
+            Column {
+                anchors {
+                    left: bigCover.visible ? bigCover.right : parent.left; leftMargin: bigCover.visible ? 16 : 0
+                    right: sidePlay.visible ? sidePlay.left : headBadge.visible ? headBadge.left : parent.right
+                    rightMargin: sidePlay.visible || headBadge.visible ? 14 : 0
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 2
+                Label {
+                    width: parent.width
+                    text: root.player?.trackTitle || I18n.t("Ничего не играет", "Nothing playing")
+                    size: 23; weight: 700; maximumLineCount: 1
+                    color: root.ink
+                }
+                Label {
+                    width: parent.width
+                    text: root.player?.trackArtist ?? ""
+                    size: 16; weight: 450
+                    color: root.inkDim
+                }
+            }
+        }
+
+        // ── низ, кнопки по центру: время — линия — длительность; перемешать · назад · play · вперёд · выход
+        Item {
+            visible: !root.side
+            anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 16; bottom: parent.bottom }
+            Item {
+                id: progRow
+                anchors { left: parent.left; right: parent.right; top: parent.top }
+                height: 20
+                Label {
+                    id: curTime
+                    visible: root.times
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    width: visible ? implicitWidth : 0
+                    text: Players.fmt(root.pos); size: 12; weight: 600; color: root.inkDim; elide: Text.ElideNone
+                }
+                Label {
+                    id: totalTime
+                    visible: root.times
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    width: visible ? implicitWidth : 0
+                    text: Players.fmt(root.len); size: 12; weight: 600; color: root.inkDim; elide: Text.ElideNone
+                }
+                PlayerProgress {
+                    kind: root.progressKind; thick: root.thick
+                    value: root.len > 0 ? root.pos / root.len : 0
+                    playing: root.playing; canSeek: root.player?.canSeek ?? false
+                    activeColor: root.accent; trackColor: Qt.alpha(root.ink, 0.18); glowColor: root.accent
+                    onSeek: f => root.seekTo(f)
+                    anchors { left: curTime.right; right: totalTime.left; leftMargin: root.times ? 12 : 0; rightMargin: root.times ? 12 : 0
+                              verticalCenter: parent.verticalCenter }
+                }
             }
             Item {
-                id: bar
-                anchors { left: curTime.right; right: totalTime.left; leftMargin: 12; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                height: 20
-                readonly property real frac: seek.pressed ? seek.frac : root.len > 0 ? Math.max(0, Math.min(1, root.pos / root.len)) : 0
-                readonly property real thick: seek.containsMouse || seek.pressed ? 8 : 5
-                Rectangle {
-                    id: track
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width; height: bar.thick; radius: height / 2
-                    color: Qt.alpha(Theme.fg, 0.16)
-                    Behavior on height { Anim { kind: "fast" } }
+                anchors { left: parent.left; right: parent.right; top: progRow.bottom; topMargin: 10; bottom: parent.bottom }
+                IconButton {
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    visible: root.shuffleBtn
+                    size: 44; iconSize: 24; icon: "shuffle"; fill: 0
+                    opacity: root.player?.shuffleSupported ? 1 : 0.35
+                    color: root.player?.shuffle ? root.accent : root.ink
+                    onClicked: if (root.player?.shuffleSupported) root.player.shuffle = !root.player.shuffle
                 }
-                // заливка со свечением на конце, как у iOS
-                Rectangle {
-                    id: fill
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(track.height, track.width * bar.frac); height: track.height; radius: height / 2
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.alpha(Theme.fg, 0.75) }
-                        GradientStop { position: 1.0; color: Theme.fg }
-                    }
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        shadowEnabled: true
-                        shadowColor: Theme.primaryText
-                        shadowOpacity: root.playing ? 0.9 : 0.4
-                        shadowBlur: 0.7
-                        shadowHorizontalOffset: 0
-                        shadowVerticalOffset: 0
-                        autoPaddingEnabled: true
-                    }
-                    Behavior on width { enabled: !seek.pressed; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 26
+                    IconButton { anchors.verticalCenter: parent.verticalCenter; size: 48; iconSize: 32; icon: "skip_previous"; color: root.ink
+                                 onClicked: root.player?.previous() }
+                    PlayerPlayButton { anchors.verticalCenter: parent.verticalCenter; side: root.playSize; card: root }
+                    IconButton { anchors.verticalCenter: parent.verticalCenter; size: 48; iconSize: 32; icon: "skip_next"; color: root.ink
+                                 onClicked: root.player?.next() }
                 }
-                MouseArea {
-                    id: seek
-                    anchors { fill: parent; topMargin: -6; bottomMargin: -6 }
-                    hoverEnabled: true
-                    cursorShape: root.player?.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    property real frac: 0
-                    function at(x) { return Math.max(0, Math.min(1, x / width)); }
-                    onPressed: m => frac = at(m.x)
-                    onPositionChanged: m => { if (pressed) frac = at(m.x); }
-                    onReleased: m => { if (root.player?.canSeek && root.len > 0) root.player.position = at(m.x) * root.len; }
+                IconButton {
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    visible: root.outputBtn
+                    size: 44; iconSize: 24; icon: root.sinkIcon(root.sink); fill: 0; color: root.ink
+                    opacity: root.sinks.length > 1 ? 1 : 0.5
+                    onClicked: root.nextSink()
                 }
             }
         }
 
-        // ── кнопки
+        // ── низ, play справа: [перемешать] назад · линия · вперёд [выход]; время — под концами линии
         Item {
-            anchors { left: parent.left; right: parent.right; top: progress.bottom; topMargin: 10; bottom: parent.bottom }
-
-            IconButton {
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                size: 44; iconSize: 24
-                icon: "shuffle"
-                fill: 0
-                opacity: root.player?.shuffleSupported ? 1 : 0.35
-                color: root.player?.shuffle ? Theme.primaryText : Theme.fg
-                onClicked: if (root.player?.shuffleSupported) root.player.shuffle = !root.player.shuffle
+            visible: root.side
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: root.footH
+            Row {
+                id: sideLeft
+                anchors { left: parent.left; leftMargin: -8; top: parent.top }
+                height: 40
+                IconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.shuffleBtn
+                    size: 40; iconSize: 22; icon: "shuffle"; fill: 0
+                    opacity: root.player?.shuffleSupported ? 1 : 0.35
+                    color: root.player?.shuffle ? root.accent : root.ink
+                    onClicked: if (root.player?.shuffleSupported) root.player.shuffle = !root.player.shuffle
+                }
+                IconButton { anchors.verticalCenter: parent.verticalCenter; size: 40; iconSize: 26; icon: "skip_previous"; color: root.ink
+                             onClicked: root.player?.previous() }
             }
             Row {
-                anchors.centerIn: parent
-                spacing: 26
+                id: sideRight
+                anchors { right: parent.right; rightMargin: -6; top: parent.top }
+                height: 40
+                IconButton { anchors.verticalCenter: parent.verticalCenter; size: 40; iconSize: 26; icon: "skip_next"; color: root.ink
+                             onClicked: root.player?.next() }
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    size: 48; iconSize: 32
-                    icon: "skip_previous"
-                    onClicked: root.player?.previous()
-                }
-                // круглая стеклянная кнопка: светлое стекло поверх блюра; при нажатии — форма M3
-                Item {
-                    id: playBtn
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 60; height: 60
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: playMouse.pressed ? 18 : width / 2
-                        color: Qt.alpha(Theme.fg, playMouse.containsMouse ? 0.20 : 0.13)
-                        border.width: 1
-                        border.color: Qt.alpha(Theme.fg, 0.16)
-                        scale: playMouse.pressed ? 0.92 : 1
-                        Behavior on radius { Anim { kind: "fast" } }
-                        Behavior on scale { Anim { kind: "fast" } }
-                        Behavior on color { ColorAnimation { duration: 160 } }
-                    }
-                    Icon {
-                        anchors.centerIn: parent
-                        name: root.playing ? "pause" : "play_arrow"
-                        size: 34
-                        fill: 1
-                        color: Theme.fg
-                    }
-                    MouseArea {
-                        id: playMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.player?.togglePlaying()
-                    }
-                }
-                IconButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: 48; iconSize: 32
-                    icon: "skip_next"
-                    onClicked: root.player?.next()
+                    visible: root.outputBtn
+                    size: 40; iconSize: 22; icon: root.sinkIcon(root.sink); fill: 0; color: root.ink
+                    opacity: root.sinks.length > 1 ? 1 : 0.5
+                    onClicked: root.nextSink()
                 }
             }
-            IconButton {
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                size: 44; iconSize: 24
-                icon: root.sinkIcon(root.sink)
-                fill: 0
-                opacity: root.sinks.length > 1 ? 1 : 0.5
-                onClicked: root.nextSink()
+            PlayerProgress {
+                id: sideLine
+                kind: root.progressKind; thick: root.thick
+                value: root.len > 0 ? root.pos / root.len : 0
+                playing: root.playing; canSeek: root.player?.canSeek ?? false
+                activeColor: root.accent; trackColor: Qt.alpha(root.ink, 0.18); glowColor: root.accent
+                onSeek: f => root.seekTo(f)
+                anchors { left: sideLeft.right; right: sideRight.left; leftMargin: 8; rightMargin: 8 }
+                y: (40 - height) / 2
+            }
+            Label {
+                visible: root.times
+                anchors { left: sideLine.left; top: sideLine.bottom; topMargin: 2 }
+                text: Players.fmt(root.pos); size: 11; weight: 600; color: root.inkDim; elide: Text.ElideNone
+            }
+            Label {
+                visible: root.times
+                anchors { right: sideLine.right; top: sideLine.bottom; topMargin: 2 }
+                text: Players.fmt(root.len); size: 11; weight: 600; color: root.inkDim; elide: Text.ElideNone
             }
         }
     }

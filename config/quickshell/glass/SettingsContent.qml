@@ -11,7 +11,7 @@ Item {
     property string section: "look"
     // высота окна под раздел: AOD длинный (два ряда часов), «Язык» короткий
     // не ниже меню слева: у выключенной Веги раздел короткий, и «Язык» вылезал за край окна
-    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "assistant" ? asPage.wantHeight : Theme.m3 ? 830 : 930)
+    readonly property int wantHeight: Math.max(380, section === "aod" ? 840 : section === "lang" ? 380 : section === "player" ? 900 : section === "assistant" ? asPage.wantHeight : Theme.m3 ? 830 : 930)
 
     readonly property string wallSrc: Quickshell.env("HOME") + "/.cache/matugen/wallpaper"
     readonly property string frameSrc: Quickshell.env("HOME") + "/.cache/matugen/frame.png"
@@ -315,6 +315,7 @@ Item {
             Repeater {
                 model: [{ id: "look", icon: "palette", t: I18n.t("Оформление", "Appearance") },
                         { id: "aod", icon: "bedtime", t: "Always On Display" },
+                        { id: "player", icon: "music_note", t: I18n.t("Плеер", "Player") },
                         { id: "assistant", icon: "auto_awesome", t: I18n.t("Ассистент", "Assistant") },
                         { id: "lang", icon: "translate", t: I18n.t("Язык", "Language") }]
                 Rectangle {
@@ -1170,6 +1171,184 @@ Item {
                         value: Assistant.cfg.voiceHeight
                         onMoved: v => { Assistant.cfg.voiceHeight = v; root.voiceChanged(); }
                         onReleased: root.voiceDone()
+                    }
+                }
+            }
+        }
+    }
+
+    // ── справа: раздел «Плеер» — каждая часть плеера в острове отдельно (Config.player*); превью закреплено
+    // сверху, настройки листаются под ним
+    Item {
+        id: playerPage
+        visible: root.section === "player"
+        anchors { top: parent.top; bottom: parent.bottom; left: nav.right; right: parent.right; margins: 24; leftMargin: 8 }
+
+        IconButton {
+            anchors { top: parent.top; right: parent.right; topMargin: -6; rightMargin: -6 }
+            icon: "close"; size: 40; iconSize: 22
+            onClicked: root.close()
+        }
+        Column {
+            id: plHead
+            width: parent.width
+            spacing: 4
+            Label { text: I18n.t("Плеер", "Player"); size: 26; weight: 750; elide: Text.ElideNone }
+            Label { text: I18n.t("Плеер в острове — наведи на трек. Всё настраивается по отдельности", "The island player — hover the track. Every part is separate"); size: 14; color: Theme.fgVariant; elide: Text.ElideNone }
+        }
+        // превью: тот же плеер, что в острове, с текущим треком
+        Rectangle {
+            id: plPreview
+            anchors { top: plHead.bottom; topMargin: 14; horizontalCenter: parent.horizontalCenter }
+            width: Math.min(parent.width, 520); height: plCard.implicitHeight
+            radius: Theme.radiusCard
+            color: Theme.glassStrong
+            border.width: 1; border.color: Theme.glassBorder
+            Behavior on height { Anim { kind: "spatial" } }
+            MediaCard { id: plCard; anchors.fill: parent; player: Players.active }
+        }
+        Flickable {
+            anchors { top: plPreview.bottom; topMargin: 14; left: parent.left; right: parent.right; bottom: parent.bottom }
+            contentHeight: plCol.height + 20
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: plCol
+                width: parent.width
+                spacing: 10
+
+                // ── обложка
+                Label { topPadding: 4; text: I18n.t("Обложка", "Cover"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "big", t: I18n.t("Большая", "Large") }, { id: "small", t: I18n.t("Маленькая", "Small") },
+                              { id: "off", t: I18n.t("Нет", "None") }]
+                    current: Config.playerCover
+                    onPicked: v => Config.playerCover = v
+                }
+                BigSlider {
+                    width: parent.width
+                    visible: Config.playerCover !== "off"
+                    icon: "rounded_corner"
+                    from: 0; to: 1; step: 0.01
+                    value: Config.playerCoverRound
+                    text: Config.playerCoverRound >= 0.995 ? I18n.t("круг", "circle") : I18n.t("скругление ", "round ") + Math.round(Config.playerCoverRound * 100) + "%"
+                    onMoved: v => Config.playerCoverRound = v
+                }
+
+                // ── кнопки
+                Label { topPadding: 8; text: I18n.t("Кнопки", "Buttons"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "center", icon: "align_justify_center", t: I18n.t("Снизу по центру", "Bottom center") },
+                              { id: "side", icon: "align_horizontal_right", t: I18n.t("Большая справа", "Big on the right") }]
+                    current: Config.playerButtons
+                    onPicked: v => Config.playerButtons = v
+                }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "circle", icon: "circle", t: I18n.t("Круг", "Circle") }, { id: "square", icon: "square", t: I18n.t("Квадрат", "Square") },
+                              { id: "morph", icon: "change_circle", t: I18n.t("Меняется", "Morphs") }]
+                    current: Config.playerPlayShape
+                    onPicked: v => Config.playerPlayShape = v
+                }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "glass", t: I18n.t("Стекло", "Glass") }, { id: "accent", t: I18n.t("Акцент", "Accent") },
+                              { id: "tonal", t: I18n.t("Тональная", "Tonal") }]
+                    current: Config.playerPlayFill
+                    onPicked: v => Config.playerPlayFill = v
+                }
+
+                // ── линия воспроизведения
+                Label { topPadding: 8; text: I18n.t("Линия воспроизведения", "Progress line"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "glow", t: I18n.t("Свечение", "Glow") }, { id: "wave", t: I18n.t("Волна", "Wave") },
+                              { id: "thick", t: I18n.t("Ползунок", "Slider") }, { id: "dots", t: I18n.t("Точки", "Dots") },
+                              { id: "bars", t: I18n.t("Столбики", "Bars") }]
+                    current: Config.playerProgress
+                    onPicked: v => Config.playerProgress = v
+                }
+                BigSlider {
+                    width: parent.width
+                    icon: "line_weight"
+                    from: 0.6; to: 2; step: 0.05
+                    value: Config.playerThick
+                    text: I18n.t("толщина ×", "thickness ×") + Config.playerThick.toFixed(2).replace(/0$/, "")
+                    onMoved: v => Config.playerThick = v
+                }
+
+                // ── акцент: цвет линии и кнопок
+                Label { topPadding: 8; text: I18n.t("Цвет линии и кнопок", "Line and button color"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "ink", t: I18n.t("Как текст", "Like text") }, { id: "theme", t: I18n.t("Тема", "Theme") },
+                              { id: "cover", t: I18n.t("Обложка", "Cover") }]
+                    current: Config.playerTint
+                    onPicked: v => Config.playerTint = v
+                }
+
+                // ── фон
+                Label { topPadding: 8; text: I18n.t("Фон", "Background"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "none", t: I18n.t("Стекло", "Glass") }, { id: "art", t: I18n.t("Обложка", "Cover") },
+                              { id: "flow", t: I18n.t("Переливы", "Flow") }, { id: "wave", t: I18n.t("Волны", "Waves") }]
+                    current: Config.playerBg
+                    onPicked: v => Config.playerBg = v
+                }
+                BigSlider {
+                    width: parent.width
+                    visible: Config.playerBg !== "none"
+                    icon: "brightness_6"
+                    from: 0; to: 0.8; step: 0.01
+                    value: Config.playerDim
+                    text: I18n.t("затемнение ", "dim ") + Math.round(Config.playerDim * 100) + "%"
+                    onMoved: v => Config.playerDim = v
+                }
+                BigSlider {
+                    width: parent.width
+                    visible: Config.playerBg === "art"
+                    icon: "blur_on"
+                    from: 0; to: 1; step: 0.01
+                    value: Config.playerBlur
+                    text: I18n.t("размытие ", "blur ") + Math.round(Config.playerBlur * 100) + "%"
+                    onMoved: v => Config.playerBlur = v
+                }
+                BigSlider {
+                    width: parent.width
+                    visible: Config.playerBg === "flow" || Config.playerBg === "wave"
+                    icon: "speed"
+                    from: 0.2; to: 3; step: 0.05
+                    value: Config.playerSpeed
+                    text: I18n.t("скорость ×", "speed ×") + Config.playerSpeed.toFixed(2).replace(/0$/, "")
+                    onMoved: v => Config.playerSpeed = v
+                }
+
+                // ── что показывать
+                Label { topPadding: 8; text: I18n.t("Показывать", "Show"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                Repeater {
+                    model: [{ k: "playerAppIcon", icon: "apps", t: I18n.t("Значок приложения", "App icon") },
+                            { k: "playerTimes", icon: "schedule", t: I18n.t("Время по краям линии", "Time at the line ends") },
+                            { k: "playerShuffle", icon: "shuffle", t: I18n.t("Кнопку «Перемешать»", "Shuffle button") },
+                            { k: "playerOutput", icon: "speaker", t: I18n.t("Кнопку выхода звука", "Audio output button") }]
+                    Rectangle {
+                        id: po
+                        required property var modelData
+                        readonly property bool on: !!Config[modelData.k]
+                        width: plCol.width; height: 52
+                        radius: on ? 18 : 26
+                        color: on ? Theme.secondaryContainer : Theme.glassChip
+                        Behavior on radius { Anim { kind: "fast" } }
+                        Behavior on color { ColorAnimation { duration: 160 } }
+                        Icon { id: poIcon; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                               name: po.modelData.icon; size: 20; fill: po.on ? 1 : 0; color: po.on ? Theme.secondaryContainerFg : Theme.fg }
+                        Label { anchors { left: poIcon.right; leftMargin: 12; right: poSw.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: po.modelData.t; size: 14; weight: 600; color: po.on ? Theme.secondaryContainerFg : Theme.fg }
+                        M3Switch { id: poSw; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                   scale: 0.85; checked: po.on; onToggled: Config[po.modelData.k] = !po.on }
+                        MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: Config[po.modelData.k] = !po.on }
                     }
                 }
             }

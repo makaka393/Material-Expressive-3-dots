@@ -126,14 +126,16 @@ Item {
                 color: ws.fgDim
             }
         }
-        WavyProgress {
+        PlayerProgress {
             id: wavy
             visible: root.tall && root.has && (root.pl.length ?? 0) > 0
             anchors { left: artBox.right; leftMargin: 18; right: parent.right; rightMargin: 22; bottom: btns.top; bottomMargin: 10 }
             value: root.has && root.pl.length > 0 ? root.pl.position / root.pl.length : 0
             playing: root.playing
+            canSeek: root.pl?.canSeek ?? false
             activeColor: ws.accent
             trackColor: Qt.alpha(ws.fg, 0.2)
+            glowColor: ws.accent
             onSeek: f => { if (root.pl?.canSeek) root.pl.position = f * root.pl.length; }
             Timer { interval: 500; repeat: true; running: wavy.visible && root.playing; onTriggered: root.pl.positionChanged() }
         }

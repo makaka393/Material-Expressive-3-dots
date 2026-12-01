@@ -39,6 +39,23 @@ Singleton {
     property alias aodHideWindows: cfg.aodHideWindows // на время AOD окна становятся полностью прозрачными
     property alias nightAuto: cfg.nightAuto           // защита глаз сама включается на закате и выключается на рассвете
     property alias lockOnStart: cfg.lockOnStart       // запирать экран при входе в сессию (вместо экрана входа) — см. Locker
+    // плеер в острове — каждая часть отдельно (MediaCard, раздел «Плеер»)
+    property alias playerCover: cfg.playerCover           // обложка: "big" | "small" | "off"
+    property alias playerCoverRound: cfg.playerCoverRound // скругление обложки: 0 — квадрат … 1 — круг
+    property alias playerAppIcon: cfg.playerAppIcon       // значок приложения
+    property alias playerButtons: cfg.playerButtons       // "center" — снизу по центру, "side" — большая play справа
+    property alias playerPlayShape: cfg.playerPlayShape   // "circle" | "square" | "morph" (играет — квадрат, пауза — круг)
+    property alias playerPlayFill: cfg.playerPlayFill     // "glass" | "accent" | "tonal"
+    property alias playerShuffle: cfg.playerShuffle
+    property alias playerOutput: cfg.playerOutput         // кнопка выхода звука
+    property alias playerProgress: cfg.playerProgress     // линия: "glow" | "wave" | "thick" | "dots" | "bars"
+    property alias playerThick: cfg.playerThick           // толщина линии 0.6…2
+    property alias playerTimes: cfg.playerTimes           // время по краям линии
+    property alias playerTint: cfg.playerTint             // акцент (линия, кнопки): "ink" — как текст, "theme", "cover"
+    property alias playerBg: cfg.playerBg                 // фон: "none" | "art" | "flow" | "wave"
+    property alias playerDim: cfg.playerDim               // затемнение фона 0…0.8
+    property alias playerSpeed: cfg.playerSpeed           // скорость переливов и волн 0.2…3
+    property alias playerBlur: cfg.playerBlur             // размытие обложки-фона 0…1
     property int aodPing: 0                           // «Показать сейчас» из настроек
 
     property bool settingsOpen: false
@@ -82,6 +99,22 @@ Singleton {
             property bool aodHideWindows: true
             property bool lockOnStart: false
             property bool nightAuto: false
+            property string playerCover: "big"
+            property real playerCoverRound: 0.44
+            property bool playerAppIcon: true
+            property string playerButtons: "center"
+            property string playerPlayShape: "circle"
+            property string playerPlayFill: "glass"
+            property bool playerShuffle: true
+            property bool playerOutput: true
+            property string playerProgress: "glow"
+            property real playerThick: 1.0
+            property bool playerTimes: true
+            property string playerTint: "ink"
+            property string playerBg: "none"
+            property real playerDim: 0.3
+            property real playerSpeed: 1.0
+            property real playerBlur: 1.0
         }
     }
 
