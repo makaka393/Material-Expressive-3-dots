@@ -688,6 +688,32 @@ class GeminiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.text, "Своя модель.")
         self.server.ensure.assert_awaited()
 
+    async def test_timeout_tries_fallback_model(self):
+        # flash не ответил за отведённое время — спросить lite, а не сразу свою модель (её может и не быть)
+        import httpx2
+        tried = []
+        real = LocalBrain._stream
+
+        async def stream(brain, msgs, on_text, tool_choice, extra, cfg, remote):
+            tried.append(cfg.get("gemini_model") if remote else "local")
+            if remote and cfg["gemini_model"] == self.cfg["gemini_model"]:
+                raise httpx2.ReadTimeout("")
+            return await real(brain, msgs, on_text, tool_choice, extra, cfg, remote)
+        self.cfg["gemini_fallback"] = "gemini-3.5-flash-lite"
+        self.remote.replies = [[text("Lite ответил.")]]
+        with patch.object(LocalBrain, "_stream", stream):
+            r = await self.ask("какая столица австралии")
+        self.assertEqual(tried[:2], ["gemini-3.6-flash", "gemini-3.5-flash-lite"])
+        self.assertEqual(r.text, "Lite ответил.")
+        self.server.ensure.assert_not_awaited()
+
+    async def test_gemini_down_without_local_says_gemini(self):
+        self.cfg["gemini_url"] = "http://127.0.0.1:9/nope"
+        self.server.ensure = AsyncMock(side_effect=RuntimeError("локальная модель не установлена"))
+        with self.assertRaises(RuntimeError) as cm:
+            await self.ask("привет как дела")
+        self.assertIn("Gemini", str(cm.exception))
+
     async def test_no_key_stays_local(self):
         with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
             self.llama.replies = [[text("Локально.")]]

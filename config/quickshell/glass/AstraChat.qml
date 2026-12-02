@@ -9,7 +9,7 @@ import Quickshell.Widgets
 FocusScope {
     id: root
 
-    readonly property real listH: Math.min(list.contentHeight, 300)
+    readonly property real listH: Math.min(msgs.height, 320)
     implicitHeight: 12 + 36 + 8 + listH + (listH > 0 ? 10 : 0) + 44 + 14
 
     HoverHandler { id: hover }
@@ -60,73 +60,82 @@ FocusScope {
         }
     }
 
-    // ── реплики
-    ListView {
+    // ── реплики: все в колонке (их немного) — высота точная, и после каждой новой лента докручивается до конца
+    Flickable {
         id: list
         anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 8; leftMargin: 14; rightMargin: 14 }
         height: root.listH
+        contentHeight: msgs.height
         clip: true
-        spacing: 8
         boundsBehavior: Flickable.StopAtBounds
         // её ответ, пока печатается, — отдельной строкой в конце (в журнал он попадёт целиком по «done»)
         readonly property bool live: Assistant.busy && Assistant.log.length > 0 && Assistant.log[Assistant.log.length - 1].me
-        model: live ? Assistant.log.concat([{ me: false, text: Assistant.answer, image: "", live: true }]) : Assistant.log
-        onCountChanged: Qt.callLater(positionViewAtEnd)
-        onContentHeightChanged: Qt.callLater(positionViewAtEnd)
+        readonly property var items: live ? Assistant.log.concat([{ me: false, text: Assistant.answer, image: "", live: true }]) : Assistant.log
+        function toEnd() { contentY = Math.max(0, contentHeight - height); }
+        onContentHeightChanged: Qt.callLater(toEnd)
+        onHeightChanged: Qt.callLater(toEnd)
 
-        delegate: Item {
-            id: msg
-            required property var modelData
-            required property int index
+        Column {
+            id: msgs
             width: list.width
-            height: modelData.image ? shot.height : bubble.height
+            spacing: 8
+            Repeater {
+                model: list.items
+                delegate: Item {
+                    id: msg
+                    required property var modelData
+                    width: msgs.width
+                    height: modelData.image ? shot.height : bubble.height
 
-            // миниатюра выделенной области
-            ClippingRectangle {
-                id: shot
-                visible: !!msg.modelData.image
-                anchors.right: parent.right
-                width: Math.min(260, pic.implicitWidth > 0 ? pic.implicitWidth * height / Math.max(1, pic.implicitHeight) : 200)
-                height: visible ? 140 : 0
-                radius: 16
-                color: Theme.surfaceHigh
-                Image {
-                    id: pic
-                    anchors.fill: parent
-                    source: msg.modelData.image ? "file://" + msg.modelData.image : ""
-                    fillMode: Image.PreserveAspectCrop
-                    sourceSize.height: 280
-                    asynchronous: true
-                }
-            }
+                    // миниатюра выделенной области
+                    ClippingRectangle {
+                        id: shot
+                        visible: !!msg.modelData.image
+                        anchors.right: parent.right
+                        width: Math.min(260, pic.implicitWidth > 0 ? pic.implicitWidth * height / Math.max(1, pic.implicitHeight) : 200)
+                        height: visible ? 140 : 0
+                        radius: 16
+                        color: Theme.surfaceHigh
+                        Image {
+                            id: pic
+                            anchors.fill: parent
+                            source: msg.modelData.image ? "file://" + msg.modelData.image : ""
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.height: 280
+                            asynchronous: true
+                        }
+                    }
 
-            Rectangle {
-                id: bubble
-                visible: !msg.modelData.image
-                anchors { right: msg.modelData.me ? parent.right : undefined; left: msg.modelData.me ? undefined : parent.left }
-                width: Math.min(list.width * 0.82, txt.implicitWidth + 28)
-                height: visible ? txt.implicitHeight + 18 : 0
-                radius: 18
-                color: msg.modelData.me ? Theme.primaryContainer
-                     : msg.modelData.error ? Qt.alpha(Theme.error, 0.16) : Theme.glassChip
-                // «хвостик»: угол к говорящему острее
-                Rectangle {
-                    width: 18; height: 18; radius: 6
-                    color: parent.color
-                    anchors { bottom: parent.bottom; right: msg.modelData.me ? parent.right : undefined; left: msg.modelData.me ? undefined : parent.left }
-                    z: -1
-                }
-                Text {
-                    id: txt
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
-                    text: msg.modelData.live && msg.modelData.text === "" ? "•••" : msg.modelData.text
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    color: msg.modelData.me ? Theme.primaryContainerFg : msg.modelData.error ? Theme.error : Theme.fg
-                    font.family: Theme.font
-                    font.pixelSize: 14
-                    font.variableAxes: ({ "wght": msg.modelData.me ? 550 : 480, "ROND": 100 })
-                    opacity: msg.modelData.live && msg.modelData.text === "" ? 0.6 : 1
+                    Rectangle {
+                        id: bubble
+                        visible: !msg.modelData.image
+                        anchors { right: msg.modelData.me ? parent.right : undefined; left: msg.modelData.me ? undefined : parent.left }
+                        width: Math.min(msgs.width * 0.84, txt.implicitWidth + 28)
+                        height: visible ? txt.implicitHeight + 18 : 0
+                        // угол к говорящему острее (M3: разные радиусы углов)
+                        radius: 18
+                        topLeftRadius: 18; topRightRadius: 18
+                        bottomLeftRadius: msg.modelData.me ? 18 : 6
+                        bottomRightRadius: msg.modelData.me ? 6 : 18
+                        color: msg.modelData.me ? Theme.primaryContainer
+                             : msg.modelData.error ? Qt.alpha(Theme.error, 0.18) : Theme.glassChip
+                        Text {
+                            id: txt
+                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                            readonly property bool dots: !!msg.modelData.live && msg.modelData.text === ""
+                            text: dots ? "•••" : msg.modelData.text
+                            // её ответы — с разметкой (жирный, списки, код), свои — как набрал
+                            textFormat: msg.modelData.me || dots ? Text.PlainText : Text.MarkdownText
+                            wrapMode: Text.Wrap
+                            color: msg.modelData.me ? Theme.primaryContainerFg : msg.modelData.error ? Theme.error : Theme.fg
+                            linkColor: Theme.primaryText
+                            onLinkActivated: link => Qt.openUrlExternally(link)
+                            font.family: Theme.font
+                            font.pixelSize: 14
+                            font.variableAxes: ({ "wght": msg.modelData.me ? 550 : 480, "ROND": 100 })
+                            opacity: dots ? 0.6 : 1
+                        }
+                    }
                 }
             }
         }

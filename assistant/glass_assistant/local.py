@@ -177,7 +177,9 @@ def sig(c) -> dict:
 # вызовы, которые вставляем в историю сами (шаблоны, уроки), — без подписи; Gemini для таких советует эту заглушку
 SYNTH = {"extra_content": {"google": {"thought_signature": "skip_thought_signature_validator"}}}
 GEMINI_BUSY = 300               # с: столько не дёргать модель Gemini после 503/429
-PIN_TTL = 300                   # с — выделенная область «держится» за разговором, пока о ней спрашивают
+GEMINI_SLOW = 60                # с: столько не ждать модель, которая не ответила вовремя
+GEMINI_DOWN = "Gemini сейчас не отвечает — спроси ещё раз чуть позже"
+PIN_TTL = 900                   # с — выделенная область «держится» за разговором, пока о ней спрашивают (чат закрыли — сразу)
 
 
 def looping(text: str) -> bool:
@@ -686,10 +688,15 @@ class LocalBrain:
                         break                             # ключ, запрос — другая модель не поможет
                     self.busy[model] = time.monotonic() + GEMINI_BUSY
                 except (httpx2.HTTPError, OSError) as e:
+                    # не ответил вовремя или не достучались — следующая модель (lite часто свободна), а не сразу своя:
+                    # своей может не быть, и тогда вместо ответа было «локальная модель не установлена»
                     print(f"gemini {model}: {repr(e)[:160]}", flush=True)
-                    break
+                    self.busy[model] = time.monotonic() + GEMINI_SLOW
             print("gemini недоступен — отвечает своя модель", flush=True)
-            await self.server.ensure(cfg)
+            try:
+                await self.server.ensure(cfg)
+            except RuntimeError as e:
+                raise RuntimeError(GEMINI_DOWN) from e
         return await self._stream(msgs, on_text, tool_choice, extra, cfg, remote=False)
 
     async def _stream(self, msgs, on_text, tool_choice, extra, cfg, remote):
