@@ -1360,12 +1360,13 @@ Item {
                     Repeater {
                         model: [{ id: "bars", t: I18n.t("Полоски", "Bars") }, { id: "bars5", t: I18n.t("Пять", "Five") },
                                 { id: "mirror", t: I18n.t("Зеркало", "Mirror") }, { id: "dots", t: I18n.t("Точки", "Dots") },
-                                { id: "wave", t: I18n.t("Волна", "Wave") }, { id: "pulse", t: I18n.t("Пульс", "Pulse") }]
+                                { id: "wave", t: I18n.t("Волна", "Wave") }, { id: "pulse", t: I18n.t("Пульс", "Pulse") },
+                                { id: "orb", t: I18n.t("Шарик", "Orb") }]
                         Rectangle {
                             id: eqc
                             required property var modelData
                             readonly property bool on: Config.eqStyle === modelData.id
-                            width: (eqRow.width - eqRow.spacing * 5) / 6; height: 78
+                            width: (eqRow.width - eqRow.spacing * 6) / 7; height: 78
                             radius: eqMouse.pressed ? 12 : on ? 22 : 16
                             color: on ? Theme.secondaryContainer : eqMouse.containsMouse ? Qt.alpha(Theme.fg, 0.12) : Theme.glassChip
                             border.width: on ? 2 : 0; border.color: Theme.primary

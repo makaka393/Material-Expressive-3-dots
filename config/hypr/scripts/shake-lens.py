@@ -32,8 +32,9 @@ SHOT = os.path.expanduser("~/.config/hypr/scripts/screenshot.sh")
 SETTINGS = os.path.expanduser("~/.config/glass/settings.json")
 
 
-def target():
-    """Куда снимок: "astra" (по умолчанию) или "lens" — читается при каждом срабатывании."""
+def shot_mode():
+    """Куда снимок: "astra" (по умолчанию) или "lens" — читается при каждом срабатывании.
+    (Не «target»: так в main() зовётся угол срабатывания — вызов числа ронял скрипт на каждом круге.)"""
     try:
         with open(SETTINGS) as f:
             t = json.load(f).get("shakeTarget", "astra")
@@ -178,7 +179,7 @@ def main():
             glow.send(1.0, force=True); time.sleep(0.3)   # на миг полная рамка
             glow.send(0.0, force=True)
             open(LOCK, "w").close()
-            subprocess.Popen([SHOT, target()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            subprocess.Popen([SHOT, shot_mode()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
 
         prev = pos

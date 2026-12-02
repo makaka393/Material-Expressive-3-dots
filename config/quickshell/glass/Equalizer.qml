@@ -6,7 +6,8 @@ import Quickshell
 //   "bars"   — три полоски (как было);       "bars5" — пять тонких;
 //   "mirror" — полоски растут от середины вверх и вниз;
 //   "dots"   — три точки подпрыгивают;        "wave" — волна, размах — по громкости;
-//   "pulse"  — кружок дышит громкостью, вокруг тонкое кольцо.
+//   "pulse"  — кружок дышит громкостью, вокруг тонкое кольцо;
+//   "orb"    — мягкий шарик с размытым краем: внутри плывут цвета обложки (или темы), дышит музыкой (shaders/orb.frag).
 // Цвет: "theme" — акцент темы, "text" — как текст, "cover" — цвет обложки (art).
 Item {
     id: root
@@ -15,13 +16,14 @@ Item {
     property string tint: Config.eqTint
     property string art: ""
 
-    implicitHeight: 14
+    implicitHeight: style === "orb" ? 18 : 14
     implicitWidth: style === "bars5" ? 18 : style === "mirror" ? 17 : style === "dots" ? 16
-                 : style === "wave" ? 22 : style === "pulse" ? 14 : 13
+                 : style === "wave" ? 22 : style === "pulse" ? 14 : style === "orb" ? 18 : 13
     width: implicitWidth
     height: implicitHeight
 
-    ColorQuantizer { id: cq; source: root.tint === "cover" ? root.art : ""; depth: 2; rescaleSize: 48 }
+    // шарик всегда в цветах обложки, когда она есть; остальные стили — только при «цвет обложки»
+    ColorQuantizer { id: cq; source: root.tint === "cover" || root.style === "orb" ? root.art : ""; depth: 2; rescaleSize: 48 }
     readonly property color coverColor: {
         let best = null;
         for (const c of cq.colors) if (!best || c.hslSaturation > best.hslSaturation) best = c;
@@ -58,7 +60,7 @@ Item {
 
     // ── полоски: три, пять или от середины
     Row {
-        visible: root.style === "bars" || root.style === "bars5" || root.style === "mirror" || ["dots", "wave", "pulse"].indexOf(root.style) < 0
+        visible: root.style === "bars" || root.style === "bars5" || root.style === "mirror" || ["dots", "wave", "pulse", "orb"].indexOf(root.style) < 0
         anchors.centerIn: parent
         spacing: root.style === "bars5" ? 2 : root.style === "mirror" ? 1.7 : 2
         Repeater {
@@ -119,6 +121,33 @@ Item {
             }
             ctx.stroke();
         }
+    }
+
+    // ── шарик: три цвета — обложки (самые яркие из четырёх основных) или темы; цвет «как текст» — оттенки текста
+    ShaderEffect {
+        id: orb
+        visible: root.style === "orb"
+        anchors.centerIn: parent
+        width: 18; height: 18
+        fragmentShader: "shaders/orb.frag.qsb"
+        readonly property var pal: {
+            const cs = [...cq.colors].sort((a, b) => b.hslSaturation * b.hslLightness - a.hslSaturation * a.hslLightness);
+            if (root.tint !== "theme" && root.tint !== "text" && cs.length >= 3)
+                return cs.slice(0, 3).map(c => Qt.hsla(Math.max(0, c.hslHue), Math.min(1, c.hslSaturation * 1.2 + 0.1), Math.max(0.5, c.hslLightness), 1));
+            if (root.tint === "text") return [Theme.fg, Theme.fgVariant, Theme.fg];
+            return [Theme.primaryText, Theme.tertiaryText, Theme.legible(Theme.secondary, Theme.surface)];
+        }
+        property color c1: pal[0]
+        property color c2: pal[1]
+        property color c3: pal[2]
+        property real level: Math.min(1, (root.lv(0, 3) * 1.3 + root.lv(1, 3) + root.lv(2, 3)) / 3)
+        // своё время: громче — пятна плывут быстрее (накапливаем, чтобы скорость менялась без скачков)
+        property real time: 0
+        FrameAnimation { running: orb.visible && root.playing; onTriggered: orb.time += frameTime * (0.7 + 0.9 * orb.level) }
+        Behavior on level { enabled: root.live; NumberAnimation { duration: 90 } }
+        Behavior on c1 { ColorAnimation { duration: 600 } }
+        Behavior on c2 { ColorAnimation { duration: 600 } }
+        Behavior on c3 { ColorAnimation { duration: 600 } }
     }
 
     // ── кружок дышит, вокруг кольцо

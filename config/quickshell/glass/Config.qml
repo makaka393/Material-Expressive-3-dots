@@ -56,7 +56,7 @@ Singleton {
     property alias playerDim: cfg.playerDim               // затемнение фона 0…0.8
     property alias playerSpeed: cfg.playerSpeed           // скорость переливов и волн 0.2…3
     property alias playerBlur: cfg.playerBlur             // размытие обложки-фона 0…1
-    property alias eqStyle: cfg.eqStyle                   // значок «играет» у трека: "bars" | "bars5" | "mirror" | "dots" | "wave" | "pulse"
+    property alias eqStyle: cfg.eqStyle                   // значок «играет» у трека: "bars" | "bars5" | "mirror" | "dots" | "wave" | "pulse" | "orb"
     property alias eqTint: cfg.eqTint                     // его цвет: "theme" | "text" | "cover"
     // движение (раздел «Движение и эффекты»): скорость всех анимаций, упругость пружин, меньше движения;
     // окна и рабочие столы Hyprland — тем же темпом (Motion.qml), стиль их появления
