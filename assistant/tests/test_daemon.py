@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from glass_assistant import config, look
+from glass_assistant.tools import system
 from glass_assistant.claude import MissingKey
 from glass_assistant.daemon import Daemon
 from glass_assistant.local import Reply
@@ -36,6 +37,12 @@ NEXT = {"name": "media", "args": {"action": "next"}, "ok": True, "show": "Сле
 
 class DaemonTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # громкость и плееры — понарошку: иначе тесты ставили настоящую громкость 35 % и паузу музыке
+        sh_guard = patch("glass_assistant.tools.base.sh", AsyncMock(return_value=""))
+        sh_guard.start()
+        self.addCleanup(sh_guard.stop)
+        system.CALL["saved"] = None
+        self.addCleanup(system.CALL.update, saved=None)
         cfg = {**config.DEFAULTS, "speak_voice": False, "speak_typed": False}
         for p in (patch("glass_assistant.config.load", return_value=cfg),
                   patch("glass_assistant.config.has_key", return_value=True)):
@@ -246,6 +253,27 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
             await self.d._resume_media()
         self.assertNotIn(("playerctl", "-p", "spotify", "play"), calls)
 
+    async def test_call_volume_restored_after_talk(self):
+        # позвали — 35 % на разговор, кончился — снова твои 20 %
+        from glass_assistant.tools import system
+        self.addCleanup(system.CALL.update, saved=None)
+        calls = []
+
+        async def sh(*argv, **kw):
+            calls.append(argv)
+            return "Volume: 0.20" if argv[:2] == ("wpctl", "get-volume") else ""
+        with patch("glass_assistant.tools.base.sh", sh):
+            self.d.call_volume(config.load())
+            await asyncio.sleep(0.05)
+            self.assertEqual(system.CALL["saved"], 20)
+            self.assertIn(("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.35"), calls)
+            self.d.call_volume(config.load())                       # перебили по имени — исходная не теряется
+            await asyncio.sleep(0.05)
+            self.assertEqual(system.CALL["saved"], 20)
+            await self.d._restore_volume(now=True)
+        self.assertEqual(calls[-1], ("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.20"))
+        self.assertIsNone(system.CALL["saved"])
+
     async def test_call_volume_off(self):
         calls = []
 
@@ -338,6 +366,12 @@ class DialogTest(unittest.IsolatedAsyncioTestCase):
     """После голосового ответа — слушать ещё раз без слова-активатора («поддерживать диалог»)."""
 
     async def asyncSetUp(self):
+        # громкость и плееры — понарошку: иначе тесты ставили настоящую громкость 35 % и паузу музыке
+        sh_guard = patch("glass_assistant.tools.base.sh", AsyncMock(return_value=""))
+        sh_guard.start()
+        self.addCleanup(sh_guard.stop)
+        system.CALL["saved"] = None
+        self.addCleanup(system.CALL.update, saved=None)
         cfg = {**config.DEFAULTS, "speak_voice": True, "follow_up": True}
         for p in (patch("glass_assistant.config.load", return_value=cfg),
                   patch("glass_assistant.config.has_key", return_value=True),
@@ -414,6 +448,12 @@ class DialogTest(unittest.IsolatedAsyncioTestCase):
 
 class PowerFlowTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # громкость и плееры — понарошку: иначе тесты ставили настоящую громкость 35 % и паузу музыке
+        sh_guard = patch("glass_assistant.tools.base.sh", AsyncMock(return_value=""))
+        sh_guard.start()
+        self.addCleanup(sh_guard.stop)
+        system.CALL["saved"] = None
+        self.addCleanup(system.CALL.update, saved=None)
         from glass_assistant.tools import power
         self.power = power
         power.PENDING = None
@@ -595,6 +635,12 @@ class WakeListenTest(unittest.IsolatedAsyncioTestCase):
     """Имя ловится по короткой паузе (0,7 с), а не после «паузы в конце фразы»; вопрос дослушивается."""
 
     async def asyncSetUp(self):
+        # громкость и плееры — понарошку: иначе тесты ставили настоящую громкость 35 % и паузу музыке
+        sh_guard = patch("glass_assistant.tools.base.sh", AsyncMock(return_value=""))
+        sh_guard.start()
+        self.addCleanup(sh_guard.stop)
+        system.CALL["saved"] = None
+        self.addCleanup(system.CALL.update, saved=None)
         self.cfg = {**config.DEFAULTS, "wake": True, "pause": 2.0}
         for p in (patch("glass_assistant.config.load", return_value=self.cfg),
                   patch("glass_assistant.config.has_key", return_value=False)):

@@ -6,6 +6,14 @@ from . import base, register
 from .base import Result, Tool
 
 SINK = "@DEFAULT_AUDIO_SINK@"
+# громкость до вызова Астры, 0–100 (служба ставит на разговор свою, 35 %, а потом возвращает эту). Пока разговор
+# идёт, «громче / тише / поставь N» — от неё: «на 5 громче» при твоих 20 % — это 25 %, а не 35 + 5
+CALL = {"saved": None}
+
+
+async def current() -> int:
+    now = re.search(r"\d+(\.\d+)?", await base.sh("wpctl", "get-volume", SINK))      # «Volume: 0.40 [MUTED]»
+    return round(float(now.group()) * 100)
 INT = {"type": "integer"}
 BOOL = {"type": "boolean"}
 
@@ -14,15 +22,19 @@ async def volume(args):
     if "mute" in args:
         await base.sh("wpctl", "set-mute", SINK, "1" if args["mute"] else "0")
         return Result(True, "Звук выключен" if args["mute"] else "Звук включён")
+    if "level" not in args and not args.get("change"):
+        return Result(False, "Не получилось: не сказано, какая громкость")
+    if CALL["saved"] is not None:                 # посреди разговора: от громкости до вызова, она же вернётся после
+        new = max(0, min(100, args["level"] if "level" in args else CALL["saved"] + args["change"]))
+        CALL["saved"] = new
+        await base.sh("wpctl", "set-volume", "-l", "1.0", SINK, f"{new}%")
+        return Result(True, f"Громкость {new}%")
     if "level" in args:
         arg = f"{max(0, min(100, args['level']))}%"
-    elif args.get("change"):
-        arg = f"{abs(args['change'])}%{'+' if args['change'] > 0 else '-'}"
     else:
-        return Result(False, "Не получилось: не сказано, какая громкость")
+        arg = f"{abs(args['change'])}%{'+' if args['change'] > 0 else '-'}"
     await base.sh("wpctl", "set-volume", "-l", "1.0", SINK, arg)
-    now = re.search(r"\d+(\.\d+)?", await base.sh("wpctl", "get-volume", SINK))      # «Volume: 0.40 [MUTED]»
-    return Result(True, f"Громкость {round(float(now.group()) * 100)}%")
+    return Result(True, f"Громкость {await current()}%")
 
 
 async def brightness(args):

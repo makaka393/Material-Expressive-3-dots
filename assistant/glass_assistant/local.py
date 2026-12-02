@@ -61,6 +61,9 @@ ACTION = re.compile(r"^(\w+ ){0,2}(напомни|разбуди|закрепи|
                     r"прибавь|смени|поменяй|заблокируй|сверни|разверни|перемотай|отключи|убери|покажи)\b")
 # «запомнить» — только когда просят: на «не выключай компьютер, я ещё работаю» модель запоминала это как факт
 REMEMBER_ASKED = re.compile(r"запомн|помни|не забудь|забудь")
+# питание — только когда про него и говорили: «Астра коч братан» модель приняла за «усыпи» и спросила «Усыпить?»
+POWER_ASKED = re.compile(r"выключ|выруб|перезагр|ребут|рестарт|усып|усни|спать|\bсон\b|\bв сон\b|спящ|гаси|завершени|"
+                         r"shut ?down|reboot|restart|sleep|suspend|power off")
 FRESH = re.compile(r"\b(курс|сколько стоит|цена|цены|новост\w*|матч\w*|выиграл\w*|сч[её]т)\b")
 # вызов, написанный текстом: «power off», «suggest_claude{}», «media{"action": …» — тоже переспрашиваем.
 # Ассистент отвечает по-русски, так что короткий текст из одной латиницы — не ответ
@@ -178,6 +181,7 @@ def sig(c) -> dict:
 SYNTH = {"extra_content": {"google": {"thought_signature": "skip_thought_signature_validator"}}}
 GEMINI_BUSY = 300               # с: столько не дёргать модель Gemini после 503/429
 GEMINI_SLOW = 60                # с: столько не ждать модель, которая не ответила вовремя
+GEMINI_WAIT = 15.0              # с: ждать первого слова (и каждого следующего куска) от Gemini
 GEMINI_DOWN = "Gemini сейчас не отвечает — спроси ещё раз чуть позже"
 PIN_TTL = 900                   # с — выделенная область «держится» за разговором, пока о ней спрашивают (чат закрыли — сразу)
 
@@ -445,6 +449,10 @@ class LocalBrain:
                 await on_delta(out)
 
         content, calls = await self._complete(msgs, on_text, tool_choice="none" if ctx else None)
+        if not POWER_ASKED.search(asked) and any(c["name"] == "power" for c in calls):
+            calls = [c for c in calls if c["name"] != "power"]
+            if not calls and not gate.buf.strip():
+                await self._complete(msgs, on_text, tool_choice="none")         # ответить словами, а не «Усыпить?»
         if not REMEMBER_ASKED.search(asked):
             unasked = [c for c in calls if c["name"] in ("memory", "remember", "forget")]
             if unasked:
@@ -720,8 +728,9 @@ class LocalBrain:
             # (выделить область для Lens) — ответ словами, значит, инструментов в запросе нет вовсе
             del body["tools"], body["tool_choice"]
         parts, calls, last = [], {}, None
-        # облако подвисло (раз было 60 с) — через 30 с своя модель; своей на холодную нужно дольше
-        async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0 if remote else 120.0, connect=5.0)) as http:
+        # облако подвисло (раз было 60 с; flash под нагрузкой молчит по 40 с) — через 15 с запасная модель;
+        # своей на холодную нужно дольше
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(GEMINI_WAIT if remote else 120.0, connect=5.0)) as http:
             async with http.stream("POST", url, json=body, headers=headers) as r:
                 if r.status_code >= 400:
                     raise httpx2.HTTPStatusError(f"{r.status_code}: {(await r.aread())[:300]!r}", request=r.request,

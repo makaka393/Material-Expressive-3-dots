@@ -46,7 +46,7 @@ from . import activity, chime, config, feedback, games, housekeeping, lessons, l
 from .claude import UNAVAILABLE, ClaudeBrain
 from .local import LocalBrain, LocalServer
 from .router import not_name, route, sound, wake
-from .tools import base, movie, power, timers
+from .tools import base, movie, power, system, timers
 from .stt import Mic, Vad, Whisper, record_utterance, to_wav, voiced, FRAME, PARTIAL_EVERY, RATE
 from .tts import Sentences, Voice
 
@@ -150,6 +150,8 @@ class Daemon:
         finally:
             if asyncio.current_task() is self.job:
                 await self.set_state("idle")
+                if system.CALL["saved"] is not None:
+                    asyncio.create_task(self._restore_volume())
                 if self.paused:
                     asyncio.create_task(self._resume_media())
 
@@ -540,7 +542,8 @@ class Daemon:
                 print("продолжить:", p, repr(e), flush=True)
 
     def call_volume(self, cfg):
-        """Позвали (имя, Super+A) — громкость системы на удобную (настройка, по умолчанию 35 %)."""
+        """Позвали (имя, Super+A) — громкость системы на удобную (настройка, по умолчанию 35 %) на время разговора;
+        прежняя запоминается (system.CALL) и возвращается, когда разговор кончится (_restore_volume)."""
         if not cfg.get("call_volume_on", True):
             return
         level = max(0, min(100, int(cfg.get("call_volume") or 35)))
@@ -548,8 +551,28 @@ class Daemon:
 
     async def _set_volume(self, level):
         try:
+            if system.CALL["saved"] is None:            # перебили по имени посреди разговора — исходная уже есть
+                try:
+                    system.CALL["saved"] = await system.current()
+                except Exception as e:                  # не прочиталась — громкость на разговор всё равно ставим
+                    print("громкость до вызова:", repr(e), flush=True)
             await base.sh("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level / 100:.2f}")
             await base.sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0")
+        except Exception as e:
+            print("громкость:", repr(e), flush=True)
+
+    async def _restore_volume(self, now=False):
+        """Разговор кончился — громкость как была до вызова (или как попросили в разговоре: «на 5 громче»).
+        Не сразу: перебили по имени — начнётся новый разговор, тогда ждём его конца."""
+        if not now:
+            await asyncio.sleep(0.8)
+            if self.busy() or self.state != "idle" or not self.voice.idle.is_set():
+                return
+        saved, system.CALL["saved"] = system.CALL["saved"], None
+        if saved is None:
+            return
+        try:
+            await base.sh("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{saved / 100:.2f}")
         except Exception as e:
             print("громкость:", repr(e), flush=True)
 

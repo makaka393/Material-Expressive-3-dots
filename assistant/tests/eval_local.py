@@ -1,7 +1,8 @@
-"""Оценка локальной модели на живом llama-server: верно ли выбирает действия и как быстро.
+"""Оценка мозга Астры: верно ли выбирает действия и как быстро. Думает в облаке (cloud: true) — Gemini,
+иначе — локальная модель на живом llama-server.
 
-Не входит в unittest (имя без test_): нужна видеокарта и ~3,3 ГБ видеопамяти. Действия не выполняются —
-инструменты подменены записью вызовов. Запуск из assistant/:
+Не входит в unittest (имя без test_): нужен ключ Gemini (или видеокарта для своей модели). Действия не выполняются —
+инструменты подменены записью вызовов; снимок экрана и буфер — понарошку (экран в облако не уходит). Запуск из assistant/:
     python -m tests.eval_local            вопросы как из лаунчера
     python -m tests.eval_local --voice    как голосом (с указанием про озвучку)
     python -m tests.eval_local --smart    вопросы на ум: ответы целиком и время до первого слова — читать глазами
@@ -16,7 +17,7 @@ import sys
 import time
 from unittest.mock import patch
 
-from glass_assistant import config, memory, tools
+from glass_assistant import config, look, memory, tools
 from glass_assistant.memory import Memory
 from glass_assistant.local import LocalBrain, LocalServer
 from glass_assistant.tools.base import Result
@@ -220,6 +221,22 @@ def verdict(expect, calls, text):
     return not left
 
 
+PACE = 4 if "--fast" not in sys.argv else 0     # с между фразами (облако)
+
+# из журнала Ромы (2026-12-02): где она ошибалась и как он говорит на самом деле
+CASES += [
+    ("Сделай на 5% громче музыку", [("volume", lambda c: arg(c, "change") == 5)]),
+    ("на 5 процентов громче музыку", [("volume", lambda c: arg(c, "change") == 5)]),
+    ("сделай музыку потише на 10 процентов", [("volume", lambda c: arg(c, "change") == -10)]),
+    ("Парень, включи мне музыку в Spotify.", [("media", lambda c: arg(c, "action") == "favorites")]),
+    ("коч братан", "chat"),                            # «Астра коч братан» → спросила «Усыпить компьютер?»
+    ("так ты по апи ответь ёпт", "chat"),               # без снимка звала «выдели область»
+    ("Смотри, План.", "chat"),                          # делала скриншот
+    ("Валя, на лапку, на лапку, умничка", "chat"),       # это попугаю
+    ("Они готовы мать в игру! В игру!", "chat"),          # открывала Steam
+]
+
+
 async def main():
     calls = []
 
@@ -246,11 +263,20 @@ async def main():
             cfg["local_mmproj"] = flag("--mmproj") or ""
             return cfg
         patch.object(config, "load", other).start()
+    # снимок экрана и буфер — понарошку: экран в облако не уходит
+    patch.object(look, "shot", lambda kind="window": asyncio.sleep(0, b"\x89PNG fake")).start()
+    patch.object(look, "screenshot", lambda: asyncio.sleep(0, None)).start()
+    patch.object(look, "clipboard", lambda: asyncio.sleep(0, "")).start()
+    patch.object(look, "clipboard_image", lambda: asyncio.sleep(0, None)).start()
     server = LocalServer(port=8093)
     brain = LocalBrain(server)
     t = time.monotonic()
-    await server.ensure(config.load())
-    print(f"модель: {config.load()['local_model'].rsplit('/', 1)[-1]}, загрузка {time.monotonic() - t:.0f} с")
+    cfg = config.load()
+    if config.gemini(cfg):
+        print(f"мозг: Gemini · {cfg['gemini_model']} (запасная {cfg.get('gemini_fallback') or '—'})")
+    else:
+        await server.ensure(cfg)
+        print(f"модель: {cfg['local_model'].rsplit('/', 1)[-1]}, загрузка {time.monotonic() - t:.0f} с")
     try:
         async def nothing(_):
             pass
@@ -265,8 +291,19 @@ async def main():
                 fresh_feedback()                         # прошлый кейс — не «промах» для этого
                 calls.clear()
                 t = time.monotonic()
-                reply = await brain.answer(text, VOICE, nothing, nothing)
+                reply = None
+                for attempt in range(3):                 # 429 — минутный лимит бесплатного Gemini: подождать и ещё раз
+                    try:
+                        reply = await brain.answer(text, VOICE, nothing, nothing)
+                        break
+                    except RuntimeError as e:
+                        print(f"  … {text}: {e} — жду", flush=True)
+                        await asyncio.sleep(30)
                 times.append(time.monotonic() - t)
+                if reply is None:
+                    fails.append(f"  ? {text} → модель не ответила")
+                    continue
+                await asyncio.sleep(PACE)                # не упираться в лимит запросов в минуту
                 # tools.run подменён, поэтому вызовы берём из записи
                 good = verdict(expect, list(calls), reply.text)
                 ok += good

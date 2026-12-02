@@ -413,6 +413,20 @@ class ContextTest(BrainTest):
         self.assertIn("[Буфер обмена: «Hello»]", self.llama.bodies[0]["messages"][-1]["content"])
 
 
+class PowerGuardTest(BrainTest):
+    async def test_unasked_power_dropped(self):
+        # «Астра коч братан» → модель позвала power suspend; без слов про сон/выключение — не предлагать
+        self.llama.replies = [[call(0, "power", '{"action": "suspend"}')], [text("Чего?")]]
+        r = await self.ask("коч братан")
+        self.assertEqual(r.actions, [])
+
+    async def test_asked_power_kept(self):
+        self.llama.replies = [[call(0, "power", '{"action": "suspend"}')]]
+        with patch("glass_assistant.tools.run", AsyncMock(return_value=__import__("glass_assistant.tools.base", fromlist=["Result"]).Result(True, "Усыпить компьютер?"))):
+            r = await self.ask("отправь комп в сон")
+        self.assertEqual([a["name"] for a in r.actions], ["power"])
+
+
 class GateTest(unittest.TestCase):
     def run_gate(self, chunks):
         g = Gate()

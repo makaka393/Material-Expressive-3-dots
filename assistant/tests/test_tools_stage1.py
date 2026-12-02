@@ -9,6 +9,9 @@ SINK = "@DEFAULT_AUDIO_SINK@"
 
 class Stage1Test(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        from glass_assistant.tools import system
+        system.CALL["saved"] = None                 # не посреди разговора с Астрой
+        self.addCleanup(system.CALL.update, saved=None)
         self.sh = AsyncMock(return_value="")
         self.qs = AsyncMock(return_value="")
         for name, mock in (("sh", self.sh), ("qs", self.qs)):
@@ -55,6 +58,18 @@ class Stage1Test(unittest.IsolatedAsyncioTestCase):
         self.sh.side_effect = ["", "Volume: 0.30"]
         await tools.run("volume", {"level": 30})
         self.assertEqual(self.sh.await_args_list[0], call("wpctl", "set-volume", "-l", "1.0", SINK, "30%"))
+
+    async def test_volume_during_call_from_saved_level(self):
+        # позвали Астру: громкость 20 % → 35 % на время разговора; «на 5 громче» — это 25 % (от твоей), не 40 %
+        from glass_assistant.tools import system
+        system.CALL["saved"] = 20
+        self.addCleanup(system.CALL.update, saved=None)
+        r = await tools.run("volume", {"change": 5})
+        self.assertEqual(self.sh.await_args_list, [call("wpctl", "set-volume", "-l", "1.0", SINK, "25%")])
+        self.assertEqual(r, Result(True, "Громкость 25%"))
+        self.assertEqual(system.CALL["saved"], 25)                # после разговора вернётся уже 25 %
+        await tools.run("volume", {"level": 60})
+        self.assertEqual(system.CALL["saved"], 60)
 
     async def test_volume_mute(self):
         r = await tools.run("volume", {"mute": True})
