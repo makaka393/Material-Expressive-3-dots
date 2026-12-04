@@ -24,7 +24,7 @@ Singleton {
     property var pending: ({})             // id задач, отмеченных выполненными, пока Google не ответил
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
-    readonly property string today: key(clock.date)
+    readonly property string today: key(clock.date ?? new Date())          // в первый миг часы ещё пустые
 
     function key(d) {
         return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");

@@ -47,7 +47,8 @@ Item {
     readonly property bool live: playing && Spectrum.live
     // своё время — для покачивания без спектра и для волны
     property real t: 0
-    FrameAnimation { running: root.playing && root.visible; onTriggered: root.t += frameTime }
+    // 30 кадров в секунду, как спектр (cava): значок живёт в окне бара, и FrameAnimation перерисовывал всё окно 60 раз
+    Timer { interval: 33; repeat: true; running: root.playing && root.visible; onTriggered: root.t += 0.033 }
 
     // уровень i-й из n полос 0…1: живой спектр (высокие чуть подтянуты — они тише) или покачивание
     function lv(i, n) {
@@ -146,7 +147,7 @@ Item {
         property real level: Math.min(1, (root.lv(0, 3) * 1.3 + root.lv(1, 3) + root.lv(2, 3)) / 3)
         // своё время: громче — пятна плывут быстрее (накапливаем, чтобы скорость менялась без скачков)
         property real time: 0
-        FrameAnimation { running: orb.visible && root.playing; onTriggered: orb.time += frameTime * (0.7 + 0.9 * orb.level) }
+        Timer { interval: 33; repeat: true; running: orb.visible && root.playing; onTriggered: orb.time += 0.033 * (0.7 + 0.9 * orb.level) }
         Behavior on level { enabled: root.live; NumberAnimation { duration: 90 } }
         Behavior on c1 { ColorAnimation { duration: 600 } }
         Behavior on c2 { ColorAnimation { duration: 600 } }
