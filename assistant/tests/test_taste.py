@@ -73,6 +73,28 @@ class TasteTest(unittest.TestCase):
                          [("spotify:track:AAA", "GONE.Fludd", "spotify:artist:GF")])
 
 
+    def test_playlists_from_library(self):
+        # свои плейлисты: ключи «!pl#attr#'spotify:playlist:ID#», имя — поле 1 (2026-12-02: «Ambient-A» не находился)
+        def pb(f, v):
+            b = v.encode()
+            return bytes([(f << 3) | 2, len(b)]) + b
+        def rec(items):
+            body = struct.pack("<QI", 1, len(items))
+            for t, k, v in items:
+                body += bytes([t, len(k)]) + k + (bytes([len(v)]) + v if t == 1 else b"")
+            return struct.pack("<IHB", 0, len(body), 1) + body
+        d = Path(tempfile.mkdtemp())
+        ka, kb = b"!pl#attr#'spotify:playlist:6o4RBhbnCdO6VebJkz1hfN#", b"!pl#attr#'spotify:playlist:5qBh9q9OTU9qE6XZCxpdJp#"
+        (d / "000001.log").write_bytes(rec([(1, ka, pb(1, "Ambient A")), (1, kb, pb(1, "Ambient B"))]))
+        lists = taste.read_playlists(str(d))
+        self.assertEqual(sorted(l["name"] for l in lists), ["Ambient A", "Ambient B"])
+        t = taste.Taste(ldb_glob=str(d), cache=Path(tempfile.mkdtemp()) / "l.json")
+        for q in ("Ambient-A", "ambient a", "эмбиент а"):
+            self.assertEqual(t.find(q, "playlist")["uri"], "spotify:playlist:6o4RBhbnCdO6VebJkz1hfN", q)
+        self.assertEqual(t.find("ambient b", "any")["uri"], "spotify:playlist:5qBh9q9OTU9qE6XZCxpdJp")
+        self.assertIsNone(t.find("chill vibes", "playlist"))
+
+
 class PlayOwnTest(unittest.IsolatedAsyncioTestCase):
     async def test_own_artist_without_search(self):
         sh = AsyncMock(return_value="")

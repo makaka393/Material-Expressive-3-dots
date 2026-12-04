@@ -85,6 +85,7 @@ GENRE_WORDS = [
 
 LDB_GLOB = str(Path.home() / ".cache/spotify/Users/*/primary.ldb")
 COL = b"!col#col.trk#"
+PL = b"!pl#attr#'spotify:playlist:"          # плейлисты библиотеки: свои и сохранённые, имя — поле 1
 REFRESH = 1800          # с — не чаще перечитывать базу Spotify
 
 
@@ -143,8 +144,8 @@ def _entries(blk):
         i += vl
 
 
-def _table(path):
-    """(ключ, жив ли, значение) из .ldb — читаются только блоки, где могут быть ключи COL."""
+def _table(path, prefix=COL):
+    """(ключ, жив ли, значение) из .ldb — читаются только блоки, где могут быть ключи с prefix."""
     with open(path, "rb") as f:
         f.seek(-48, 2)
         foot = f.read(48)
@@ -153,7 +154,7 @@ def _table(path):
         ioff, j = _varint(foot, j)
         isz, _ = _varint(foot, j)
         for sep, h in _entries(_block(f, ioff, isz)):
-            if sep[:-8] < COL:                    # блок кончается раньше нужных ключей
+            if sep[:-8] < prefix:                 # блок кончается раньше нужных ключей
                 continue
             off, k = _varint(h, 0)
             size, _ = _varint(h, k)
@@ -161,13 +162,13 @@ def _table(path):
             for key, val in _entries(_block(f, off, size)):
                 uk = key[:-8]
                 last = uk
-                if uk.startswith(COL):
+                if uk.startswith(prefix):
                     yield uk, key[-8] == 1, val
-            if last is not None and last[:len(COL)] > COL:
+            if last is not None and last[:len(prefix)] > prefix:
                 return
 
 
-def _log(path):
+def _log(path, prefix=COL):
     data = open(path, "rb").read()
     i, buf, recs = 0, b"", []
     while i + 7 <= len(data):
@@ -200,7 +201,7 @@ def _log(path):
                     vl, j = _varint(r, j)
                     v = r[j:j + vl]
                     j += vl
-                if k.startswith(COL):
+                if k.startswith(prefix):
                     yield k, t == 1, v
         except (IndexError, struct.error):
             continue
@@ -231,19 +232,8 @@ def _fields(b):
 
 
 def read_liked(ldb: str) -> list:
-    """Лайки из базы Spotify: [{uri, name, artist, artist_uri, t}], свежие первыми. Файлы — по времени записи:
-    поздние перекрывают ранние, удаление — тоже запись."""
-    files = sorted(glob.glob(ldb + "/*.ldb"), key=os.path.getmtime) + sorted(glob.glob(ldb + "/*.log"))
-    rows = {}
-    for p in files:
-        try:
-            for k, live, v in (_table(p) if p.endswith(".ldb") else _log(p)):
-                if live:
-                    rows[k] = v
-                else:
-                    rows.pop(k, None)
-        except (OSError, ValueError, IndexError, struct.error) as e:
-            print("spotify лайки:", p, repr(e), flush=True)
+    """Лайки из базы Spotify: [{uri, name, artist, artist_uri, t}], свежие первыми."""
+    rows = _rows(ldb, COL)
     out = []
     for v in rows.values():
         f = _fields(v)
@@ -256,11 +246,40 @@ def read_liked(ldb: str) -> list:
     return sorted(out, key=lambda x: -x["t"])
 
 
+def _rows(ldb: str, prefix: bytes) -> dict:
+    """Живые записи с prefix: файлы — по времени записи, поздние перекрывают ранние, удаление — тоже запись."""
+    files = sorted(glob.glob(ldb + "/*.ldb"), key=os.path.getmtime) + sorted(glob.glob(ldb + "/*.log"))
+    rows = {}
+    for p in files:
+        try:
+            for k, live, v in (_table(p, prefix) if p.endswith(".ldb") else _log(p, prefix)):
+                if live:
+                    rows[k] = v
+                else:
+                    rows.pop(k, None)
+        except (OSError, ValueError, IndexError, struct.error) as e:
+            print("spotify:", p, repr(e), flush=True)
+    return rows
+
+
+def read_playlists(ldb: str) -> list:
+    """Плейлисты библиотеки Spotify (свои и сохранённые): [{uri, name}] — их не найдёт поиск Spotify по ключу
+    приложения («включи Ambient A» 2026-12-02: «не нашла»)."""
+    out = []
+    for k, v in _rows(ldb, PL).items():
+        uri = k[len(b"!pl#attr#'"):].rstrip(b"#").decode(errors="replace")
+        name = (_fields(v).get(1) or b"")
+        if isinstance(name, bytes) and name.strip() and uri.startswith("spotify:playlist:"):
+            out.append({"uri": uri, "name": name.decode(errors="replace").strip()})
+    return out
+
+
 class Taste:
     def __init__(self, ldb_glob=LDB_GLOB, cache=None):
         self.ldb_glob = ldb_glob
         self.cache = Path(cache or config.DATA / "spotify-liked.json")
         self.liked, self.read_at = None, 0.0
+        self.lists, self.lists_at = None, 0.0
         self.lock = threading.Lock()
 
     def tracks(self) -> list:
@@ -284,6 +303,37 @@ class Taste:
                     liked = []
             self.liked, self.read_at = liked, time.monotonic()
             return liked
+
+    def playlists(self) -> list:
+        """Плейлисты библиотеки — из базы Spotify раз в REFRESH."""
+        with self.lock:
+            if self.lists is not None and time.monotonic() - self.lists_at < REFRESH:
+                return self.lists
+            lists = []
+            for d in glob.glob(self.ldb_glob):
+                lists += read_playlists(d)
+            self.lists, self.lists_at = lists, time.monotonic()
+            return lists
+
+    def playlist(self, query: str) -> dict | None:
+        """Свой плейлист по названию, как его сказали: «Ambient-A», «эмбиент а». Ближайший по звучанию; два
+        одинаково близких («Ambient A» и «Ambient B» на «ambient») — не угадываем."""
+        q = sound(query)
+        if len(q) < 3:
+            return None
+        scored = []
+        for p in self.playlists():
+            k = sound(p["name"])
+            if k:
+                d = _lev(q, k)
+                if d <= max(1, len(k) // 4):
+                    scored.append((d, p))
+        if not scored:
+            return None
+        scored.sort(key=lambda x: x[0])
+        if len(scored) > 1 and scored[0][0] == scored[1][0] and scored[0][0] > 0:
+            return None
+        return scored[0][1]
 
     def artists(self) -> dict:
         """Исполнитель → {uri, n — сколько лайков, genre, say — как произносит}; самые любимые первыми."""
@@ -315,13 +365,17 @@ class Taste:
         return best[1] if best else None
 
     def find(self, query: str, kind: str) -> dict | None:
-        """Своё по названию: исполнитель или трек из лайков — {uri, name, by}, без поиска в Spotify."""
+        """Своё по названию: исполнитель или трек из лайков, плейлист библиотеки — {uri, name, by}, без поиска в Spotify."""
         if kind in ("artist", "any", None, ""):
             n = self.name(query)
             if n:
                 a = self.artists()[n]
                 if a["uri"]:
                     return {"uri": a["uri"], "name": n, "by": ""}
+        if kind in ("playlist", "any", None, ""):
+            p = self.playlist(query)
+            if p:
+                return {"uri": p["uri"], "name": p["name"], "by": ""}
         if kind in ("track", "any", None, ""):
             q = sound(query)
             for t in self.tracks():
