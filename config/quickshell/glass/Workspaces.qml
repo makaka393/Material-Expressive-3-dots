@@ -3,11 +3,14 @@ import Quickshell
 
 // Воркспейсы 1..N. Активный — «жидкая» пилюля primary, которая
 // тянется передним краем и догоняет задним (как в M3 Expressive).
+// Вид (Config.wsLook): "numbers" — номера в кружках; "dots" — компактные точки, активный — вытянутая пилюля,
+// как индикатор страниц Android (занятые столы — точки покрупнее).
 Island {
     id: root
 
     readonly property int count: Theme.workspaceCount
-    readonly property int cell: 30
+    readonly property bool dots: Config.wsLook === "dots"
+    readonly property int cell: dots ? 18 : 30
     readonly property int activeId: Hypr.activeWorkspace
     readonly property bool inRange: activeId >= 1 && activeId <= count
     readonly property int target: Math.max(0, Math.min(count - 1, activeId - 1))
@@ -43,14 +46,16 @@ Island {
             Rectangle {
                 required property int index
                 readonly property bool busy: root.occupied(index + 1)
-                x: index * root.cell + 3
-                y: 3
-                width: root.cell - 6
-                height: root.cell - 6
+                property real d: root.dots ? (busy ? 8 : 5) : root.cell - 6
+                x: index * root.cell + (root.cell - d) / 2
+                y: (root.cell - d) / 2
+                width: d
+                height: d
                 radius: height / 2
-                color: Theme.glassChip
-                opacity: busy ? 1 : 0
-                scale: busy ? 1 : 0.4
+                color: root.dots ? Qt.alpha(Theme.fg, busy ? 0.55 : 0.28) : Theme.glassChip
+                opacity: busy || root.dots ? 1 : 0
+                scale: busy || root.dots ? 1 : 0.4
+                Behavior on d { Anim { kind: "fast" } }
                 Behavior on opacity { Anim { kind: "effects" } }
                 Behavior on scale { Anim { kind: "fast" } }
             }
@@ -58,10 +63,11 @@ Island {
 
         // активная пилюля
         Rectangle {
-            x: root.leftEdge * root.cell + 2
-            y: 2
-            width: (root.rightEdge - root.leftEdge) * root.cell + root.cell - 4
-            height: root.cell - 4
+            readonly property real h: root.dots ? 10 : root.cell - 4
+            x: root.leftEdge * root.cell + (root.dots ? -1 : 2)
+            y: (root.cell - h) / 2
+            width: (root.rightEdge - root.leftEdge) * root.cell + root.cell + (root.dots ? 2 : -4)
+            height: h
             radius: height / 2
             color: Theme.primary
             opacity: root.inRange ? 1 : 0
@@ -83,6 +89,7 @@ Island {
 
                 Label {
                     anchors.centerIn: parent
+                    visible: !root.dots
                     text: cellItem.wsId
                     size: 13
                     weight: cellItem.active ? 700 : 550

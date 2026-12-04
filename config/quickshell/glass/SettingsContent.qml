@@ -1600,6 +1600,13 @@ Item {
                     onMoved: v => Config.cardRadius = Math.round(v)
                 }
                 Label { topPadding: 6; text: I18n.t("Рабочих столов в баре", "Workspaces in the bar"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "numbers", icon: "looks_one", t: I18n.t("Номера", "Numbers") },
+                              { id: "dots", icon: "more_horiz", t: I18n.t("Точки", "Dots") }]
+                    current: Config.wsLook
+                    onPicked: v => Config.wsLook = v
+                }
                 BigSlider {
                     width: parent.width
                     icon: "view_column"

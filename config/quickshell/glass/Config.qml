@@ -70,6 +70,7 @@ Singleton {
     // бар и остров
     property alias cardRadius: cfg.cardRadius             // скругление раскрытых карточек 16…40
     property alias workspaceCount: cfg.workspaceCount     // рабочих столов в баре 3…10
+    property alias wsLook: cfg.wsLook                     // их вид: "numbers" — номера, "dots" — точки
     property alias islandDate: cfg.islandDate             // в компакте: дата
     property alias islandWeather: cfg.islandWeather       //             погода
     property alias islandCalendar: cfg.islandCalendar     //             значок календаря и задач
@@ -152,6 +153,7 @@ Singleton {
             property bool fxStagger: true
             property int cardRadius: 28
             property int workspaceCount: 5
+            property string wsLook: "numbers"
             property bool islandDate: true
             property bool islandWeather: true
             property bool islandCalendar: true
