@@ -46,8 +46,9 @@ hl.env("QT_QPA_PLATFORMTHEME", "kde")
 -------------------
 
 hl.on("hyprland.start", function()
-    hl.exec_cmd("qs -c glass -n")
-    hl.exec_cmd("qs -c glow -n -d")
+    -- qs-keep.sh поднимает оболочку, если она упала от выключения монитора кнопкой
+    hl.exec_cmd("~/.config/hypr/scripts/qs-keep.sh -c glass")
+    hl.exec_cmd("~/.config/hypr/scripts/qs-keep.sh -c glow")
     -- окна автозапуска — на рабочий стол 2, тихо: первый остаётся чистым, с часами («Одни часы»)
     hl.exec_cmd("spotify", { workspace = "2 silent" })
     hl.exec_cmd("zen-browser", { workspace = "2 silent" })

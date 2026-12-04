@@ -109,7 +109,8 @@ Singleton {
             property string scrim: "dots"
             property int brightness: 100
             property bool exactColor: false
-            property string lang: "ru"
+            // первый запуск: язык системы (ru/uk/be — русский, остальное — английский); дальше — из настроек
+            property string lang: ["ru", "uk", "be"].indexOf(Qt.locale().name.slice(0, 2)) >= 0 ? "ru" : "en"
             property bool dnd: false
             property bool aodEnabled: true
             property string aodClock: "analog"

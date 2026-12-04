@@ -190,7 +190,8 @@ def load() -> dict:
         cfg[re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower()] = v
     # тумблер оболочки «Думать в облаке» (cloud) — Gemini; brain — то же из файла руками. Оболочка перезаписывает
     # assistant.json своими полями, и незнакомый ей brain терялся (2026-11-19)
-    if cfg.get("cloud"):
+    # своей модели нет (с 2026-11-24 по умолчанию её не качают) — тоже Gemini
+    if cfg.get("cloud") or not Path(cfg.get("local_model") or "/nonexistent").is_file():
         cfg["brain"] = "gemini"
     # Claude убран по просьбе пользователя (2026-10-27): отвечает только Астра на локальной модели, без переключателя
     cfg["backend"] = "local"

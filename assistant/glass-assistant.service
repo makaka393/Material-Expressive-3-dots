@@ -1,7 +1,7 @@
-# Ассистент оболочки glass — Астра: всё локально — Qwen3.6 в llama-server, Whisper, голоса VoiceStudio и Silero.
+# Ассистент оболочки glass — Астра: думает в Gemini (или своей модели), Whisper, голоса Silero и Piper.
 # Ставится в ~/.config/systemd/user/. Необязательные ключи (Spotify) — в ~/.config/glass/assistant.env
 [Unit]
-Description=glass assistant Астра (Qwen + Whisper + голоса, локально)
+Description=glass assistant Astra (Gemini + Whisper + voices)
 After=pipewire.service
 
 [Service]
