@@ -70,7 +70,9 @@ Singleton {
             const t = root.times; t[n.id] = Date.now(); root.times = t;
             if (Config.dnd && !root.critical(n)) return;   // тихо: только в историю
             root.popup = n;
-            const ms = n.expireTimeout > 0 ? (n.expireTimeout < 1000 ? n.expireTimeout * 1000 : n.expireTimeout) : 5500;
+            // сколько держится: своё из настроек (Бар и остров) или как просит приложение (нет — 5,5 с)
+            const ms = Config.notifSec > 0 ? Config.notifSec * 1000
+                     : n.expireTimeout > 0 ? (n.expireTimeout < 1000 ? n.expireTimeout * 1000 : n.expireTimeout) : 5500;
             hideTimer.interval = Math.max(2500, Math.min(15000, ms));
             if (!root.critical(n)) hideTimer.restart(); else hideTimer.stop();
         }

@@ -1590,6 +1590,14 @@ Item {
                     text: I18n.t("плеер держится ", "player stays ") + String(Config.islandPeekSec).replace(".", I18n.t(",", ".")) + I18n.t(" с", " s")
                     onMoved: v => Config.islandPeekSec = v
                 }
+                Label { topPadding: 6; text: I18n.t("Уведомления держатся", "Notifications stay"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
+                TunerChoice {
+                    width: parent.width
+                    options: [{ id: "0", t: I18n.t("Как просит", "App decides") }, { id: "3", t: I18n.t("3 с", "3 s") },
+                              { id: "5", t: I18n.t("5 с", "5 s") }, { id: "8", t: I18n.t("8 с", "8 s") }, { id: "12", t: I18n.t("12 с", "12 s") }]
+                    current: String(Config.notifSec)
+                    onPicked: v => Config.notifSec = parseInt(v)
+                }
                 Label { topPadding: 6; text: I18n.t("Скругление карточек", "Card roundness"); size: 15; weight: 700; color: Theme.primaryText; elide: Text.ElideNone }
                 BigSlider {
                     width: parent.width
