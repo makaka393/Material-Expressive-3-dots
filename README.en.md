@@ -36,8 +36,10 @@ for widgets and settings.
   track: bars, dots, wave, pulse, or a wobbly **blob in the track's colors**.
 - **Motion** (Settings → Motion): speed of every animation, springiness (calm / normal / bouncy), reduced motion;
   Hyprland windows and workspaces follow the same pace and style. M3 ripples, cascading list rows.
-- **Bar & island** (Settings → Bar and island): what the compact island shows, player peek on track change, card
-  roundness, workspace count, weather city with search.
+- **Bar & island** (Settings → Bar and island): what the compact island shows, player peek on track change, how long
+  notifications stay, card roundness, workspace count and look (numbers or dots), weather city with search.
+- **Wallpaper & style** (Super+W): images, GIFs and video, theme color from the wallpaper; wallpapers can **change
+  on their own** — every 15 minutes up to once a day.
 - **Lock screen** — wallpaper (video too), clock, weather; the password is drawn as Material 3 shapes, Pixel style.
   To use it instead of SDDM: `./lockscreen-instead-of-sddm.sh` (`--undo` to revert).
 - **Always On Display** — seven clock faces; "One clock" flies the face between desktop, AOD and lock screen.
