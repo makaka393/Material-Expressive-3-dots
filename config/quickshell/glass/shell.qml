@@ -7,6 +7,8 @@ ShellRoot {
     readonly property bool glassBlur: Blur.want
     // анимации окон Hyprland в такт оболочке (см. Motion.qml)
     readonly property real winMotion: Motion.k
+    // обои сами меняются по таймеру (см. WallAuto.qml)
+    readonly property int wallAuto: WallAuto.minutes
     // игровой режим и без gamemoderun (см. Games.qml)
     readonly property bool gaming: Games.playing
 

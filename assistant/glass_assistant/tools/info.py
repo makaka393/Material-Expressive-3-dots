@@ -1,5 +1,6 @@
 """Справка: время, дата, погода, процессор, видеокарта, память, диск, наушники, что играет. Ответ — голосом."""
 import asyncio
+import json
 import re
 import shutil
 from datetime import datetime
@@ -45,8 +46,17 @@ def cpu_temp_path():
     return None
 
 
+SETTINGS = Path.home() / ".config/glass/settings.json"
+
+
 def latlon():
-    """Координаты погоды оболочки (Theme.qml → lat, lon)."""
+    """Координаты погоды оболочки: город из её настроек (Настройки → Бар и остров), иначе — старый Theme.qml."""
+    try:
+        d = json.loads(SETTINGS.read_text())
+        if isinstance(d.get("lat"), (int, float)) and isinstance(d.get("lon"), (int, float)):
+            return float(d["lat"]), float(d["lon"])
+    except (OSError, ValueError):
+        pass
     try:
         t = (Path.home() / ".config/quickshell/glass/Theme.qml").read_text()
         lat = re.search(r"property real lat:\s*([-\d.]+)", t)

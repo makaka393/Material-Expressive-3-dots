@@ -77,6 +77,7 @@ Singleton {
     property alias islandPeek: cfg.islandPeek             // при смене трека остров ненадолго раскрывается в плеер
     property alias islandPeekSec: cfg.islandPeekSec       // на сколько секунд
     property alias city: cfg.city                         // город погоды; пусто — София
+    property alias wallAuto: cfg.wallAuto                 // обои меняются сами: каждые N минут, 0 — нет (WallAuto.qml)
     property alias shakeTarget: cfg.shakeTarget           // покрутил мышкой → выделенная область: "astra" | "lens" (shake-lens.py)
     property alias lat: cfg.lat
     property alias lon: cfg.lon
@@ -159,6 +160,7 @@ Singleton {
             property real islandPeekSec: 2.6
             property string city: ""
             property string shakeTarget: "astra"
+            property int wallAuto: 0
             property real lat: 42.6977
             property real lon: 23.3219
         }

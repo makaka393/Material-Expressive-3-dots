@@ -138,6 +138,30 @@ Item {
             text: root.model ? root.model.count : ""
             size: 13; weight: 600; color: Theme.fgVariant; elide: Text.ElideNone
         }
+        // обои меняются сами: клик — выкл → 15 мин → 30 мин → 1 ч → 3 ч → раз в день (WallAuto)
+        Rectangle {
+            id: autoChip
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property bool on: Config.wallAuto > 0
+            width: autoRow.implicitWidth + 24; height: 32; radius: on ? 12 : 16
+            color: on ? Theme.secondaryContainer : autoMouse.containsMouse ? Qt.alpha(Theme.fg, 0.12) : Theme.glassChip
+            Behavior on radius { Anim { kind: "fast" } }
+            Behavior on color { ColorAnimation { duration: 160 } }
+            Row {
+                id: autoRow
+                anchors.centerIn: parent
+                spacing: 6
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "autorenew"; size: 18; fill: autoChip.on ? 1 : 0
+                       color: autoChip.on ? Theme.secondaryContainerFg : Theme.fgVariant }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.t("Сами меняются: ", "Auto-change: ") + WallAuto.label(Config.wallAuto)
+                    size: 12; weight: 650; elide: Text.ElideNone
+                    color: autoChip.on ? Theme.secondaryContainerFg : Theme.fgVariant
+                }
+            }
+            MouseArea { id: autoMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallAuto.cycle() }
+        }
     }
 
     // ── справа: тёмная/светлая

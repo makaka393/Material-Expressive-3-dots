@@ -111,3 +111,16 @@ class PublicTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeatherCityTest(unittest.TestCase):
+    def test_city_from_shell_settings(self):
+        # город сменили в настройках оболочки — погода Астры оттуда же, а не всегда София
+        import tempfile
+        from pathlib import Path
+        from glass_assistant.tools import info
+        f = Path(tempfile.mkdtemp()) / "settings.json"
+        f.write_text('{"city": "Пловдив", "lat": 42.15, "lon": 24.75}')
+        with patch.object(info, "SETTINGS", f):
+            self.assertEqual(info.latlon(), (42.15, 24.75))
+
